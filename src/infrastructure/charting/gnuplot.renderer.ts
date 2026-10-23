@@ -1,12 +1,18 @@
 import { ChartRenderer } from '../../application/ports';
-import { Chart, ChartSeries } from '../../domain/charting/chart';
+import { Chart, ChartSeries, timeAxisFormat } from '../../domain/charting/chart';
 import { formatDataTimestamp } from '../../shared/time-format';
 import { GnuplotWrapper } from './gnuplot.wrapper';
 
 const TIME_FORMAT = '%Y-%m-%d %H:%M:%S';
 
-// Escapowanie łańcuchów w cudzysłowach gnuplota
-const q = (value: string) => value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+/**
+ * Łańcuch gnuplota w APOSTROFACH: w cudzysłowach gnuplot wykonuje `polecenia` w odwrotnych apostrofach (podstawienie
+ * wyniku polecenia powłoki), a tytuły i etykiety pochodzą z danych (wartości tagów InfluxDB, tytuły paneli).
+ * W apostrofach nie ma podstawień ani sekwencji ze znakiem \; apostrof zapisuje się podwójnie.
+ * Znak nowej linii zakończyłby polecenie - zamieniany na spację.
+ */
+export const gnuplotString = (value: string) => `'${value.replace(/[\r\n]+/g, ' ').replace(/'/g, "''")}'`;
+const q = gnuplotString;
 
 export class GnuplotChartRenderer implements ChartRenderer {
     public readonly fileExtension = 'svg';
@@ -32,7 +38,7 @@ export class GnuplotChartRenderer implements ChartRenderer {
             const right = s.axis === 'right';
             const value = right ? `($2*${chart.rightScale})` : `($2/${divider})`;
             const axes = right ? ' axes x1y2' : '';
-            const line = `'-' using 1:${value}${axes} with lines lw ${s.style.width} dt ${s.style.dashed ? 2 : 1} lc rgb "${s.color}" title "${q(s.label)}"`;
+            const line = `'-' using 1:${value}${axes} with lines lw ${s.style.width} dt ${s.style.dashed ? 2 : 1} lc rgb "${s.color}" title ${q(s.label)}`;
             return s.style.fill
                 ? [`'-' using 1:${value}${axes} with filledcurves y1=0 fs transparent solid 0.25 noborder lc rgb "${s.color}" notitle`, line]
                 : [line];
@@ -40,20 +46,20 @@ export class GnuplotChartRenderer implements ChartRenderer {
 
         return [
             `set terminal svg size ${chart.width},${chart.height} dynamic noenhanced background rgb "#FFFFFF" font "Arial,12"`,
-            `set output "${q(outputPath)}"`,
-            `set title "${q(chart.title)}" font ",16"`,
+            `set output ${q(outputPath)}`,
+            `set title ${q(chart.title)} font ",16"`,
             'set datafile separator ","',
             'set xdata time',
             `set timefmt "${TIME_FORMAT}"`,
             ...(chart.xRange
                 ? [`set xrange ["${formatDataTimestamp(new Date(chart.xRange.from))}":"${formatDataTimestamp(new Date(chart.xRange.to))}"]`]
                 : []),
-            'set format x "%d.%m\\n%H:%M"',
+            `set format x "${{ datetime: '%d.%m\\n%H:%M', date: '%d.%m\\n%Y', month: '%m.%Y' }[timeAxisFormat(chart.xRange ? chart.xRange.to - chart.xRange.from : 0)]}"`,
             ...(chart.yMin !== undefined || chart.yMax !== undefined
                 ? [`set yrange [${chart.yMin !== undefined ? chart.yMin / divider : '*'}:${chart.yMax !== undefined ? chart.yMax / divider : '*'}]`]
                 : []),
-            `set ylabel "${q(chart.yAxisTitle)}"`,
-            ...(chart.hasRightAxis ? ['set y2tics', `set y2label "${q(chart.rightAxisTitle)}"`, 'set y2range [0:*]'] : []),
+            `set ylabel ${q(chart.yAxisTitle)}`,
+            ...(chart.hasRightAxis ? ['set y2tics', `set y2label ${q(chart.rightAxisTitle)}`, 'set y2range [0:*]'] : []),
             'set grid xtics ytics lc rgb "#E5E7EB" lw 1 lt 1',
             ...chart.markers.flatMap((m, i) => {
                 const t = formatDataTimestamp(new Date(m.timestamp));
@@ -63,7 +69,7 @@ export class GnuplotChartRenderer implements ChartRenderer {
                 const align = rightHalf ? 'right offset -0.5,0' : 'left offset 0.5,0';
                 return [
                     `set arrow ${i + 1} from "${t}", graph 0 to "${t}", graph 1 nohead front dt 2 lw 1.5 lc rgb "${m.color}"`,
-                    `set label ${i + 1} "${q(m.label)}" at "${t}", graph ${(0.96 - i * 0.05).toFixed(2)} ${align} front tc rgb "${m.color}" font ",10"`,
+                    `set label ${i + 1} ${q(m.label)} at "${t}", graph ${(0.96 - i * 0.05).toFixed(2)} ${align} front tc rgb "${m.color}" font ",10"`,
                 ];
             }),
             `set border ${chart.hasRightAxis ? 11 : 3} lc rgb "#9CA3AF"`,

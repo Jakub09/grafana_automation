@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ValidationError } from '../../../shared/errors';
 import { AnalysisPlugin, AnalysisSeries, ChartAnalysis, commonAnalysisOptions } from '../analysis';
+import { forecastAnalysis } from './forecast.analysis';
 import { movingAverageAnalysis } from './moving-average.analysis';
 import { thresholdAnalysis } from './threshold.analysis';
 import { thresholdCrossingAnalysis } from './threshold-crossing.analysis';
@@ -16,6 +17,7 @@ export const ANALYSIS_PLUGINS: readonly AnalysisPlugin<any>[] = [
     movingAverageAnalysis,
     thresholdAnalysis,
     thresholdCrossingAnalysis,
+    forecastAnalysis,
 ];
 
 /** Konfiguracja analizy z pliku: { "type": "...", ...opcje } */
@@ -36,6 +38,19 @@ export const analysisConfigSchema = (ANALYSIS_PLUGINS.length > 1
 
 const globToRegExp = (pattern: string) =>
     new RegExp(`^${pattern.split('*').map(p => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
+
+/**
+ * Analiza jako "zapytanie" wykresu (jak wyrażenie w Grafanie): { "type": "trend", "input": "A", ...opcje } -
+ * liczona z serii zapytania o refId "input"; alias zapytania = etykieta wyniku.
+ */
+export const queryAnalysisSchema = z.discriminatedUnion('type', ANALYSIS_PLUGINS.map(plugin =>
+    z.object({
+        type: z.literal(plugin.type),
+        input: z.string().regex(/^[A-Z][A-Z0-9_]*$/, 'refId zapytania, np. "A"').describe('Zapytanie wejściowe (refId), np. "A"'),
+        ...commonAnalysisOptions,
+        ...plugin.options,
+    }).strict().describe(plugin.description)) as unknown as [z.ZodDiscriminatedUnionOption<'type'>, ...z.ZodDiscriminatedUnionOption<'type'>[]],
+) as unknown as z.ZodType<AnalysisConfig & { input: string }>;
 
 /** Tworzy analizę z konfiguracji; wybór serii (opcja "series") obsługuje rejestr */
 export function createAnalysis(config: AnalysisConfig): ChartAnalysis {

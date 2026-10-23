@@ -40,6 +40,7 @@ Dokumentacja użytkowa jest w [docs/README.md](README.md).
 | Provisioning v2 | `provision plan` (pełny diff), `apply --update` (zmiany blueprintu w istniejących panelach i regułach), `apply --prune` (sprzątanie nieaktywnych paneli, serii, dashboardów) |
 | Niezawodny webhook | trwała kolejka (SQLite), ponowienia bez podwójnych maili, deduplikacja powtórek, uwierzytelnienie Bearer/Basic, `queue` w CLI i API |
 | Raporty v3 | porównanie z poprzednim okresem, rankingi (najszybciej rosnące), wykresy i rankingi z blueprintu, „wymaga uwagi”, sekcje `{{#IF}}`, raport alarmowy (`onlyIfAttention`) |
+| Prognozy | raporty z prognozą największej zajętości na 5 lat: EDA, trend (4 modele), EVT (POT/GPD), punkty zmiany, Monte Carlo ze zmianami reżimu, backtest |
 | Utrzymanie | log JSON Lines z rotacją i identyfikatorem operacji (`op`) dla każdej operacji; `/metrics` (Prometheus); `doctor` i `/health/ready`; OpenAPI + Swagger UI (`/api/docs`) z walidatorów zod |
 
 ## Kluczowe decyzje
@@ -63,6 +64,9 @@ Dokumentacja użytkowa jest w [docs/README.md](README.md).
 | Ponowienie pomija odbiorców, którzy już dostali mail | awaria jednej grupy odbiorców nie dubluje maili pozostałym |
 | Deduplikacja po treści (alerty, stany, czasy) w krótkim oknie | HA Grafany i ponowienia po timeoucie nie dublują maili, przypomnienia (`repeat_interval`) przechodzą |
 | Rankingi po tempie z **trendu liniowego** | odporne na pojedyncze skoki (np. sprzątanie i ponowne zapełnienie), w przeciwieństwie do różnicy pierwsza–ostatnia |
+| Statystyka prognoz we własnym kodzie TS (bez bibliotek) | pełna kontrola nad metodą, powtarzalność (ziarno), każde narzędzie sprawdzone testami na danych o znanych parametrach |
+| Zmiany tempa na tygodniowych medianach | na przyrostach dziennych chwilowe skoki (wygasające po kilku dniach) dawały fałszywe zmiany tempa |
+| Próg POT nie niżej niż mediana + 3 odporne sd, skoki w symulacji do 3× największego | rzadkie skoki (< 5% dni) przy progu na kwantylu 95% dawały fałszywie ciężki ogon i absurdalne scenariusze |
 | Metryki i OpenAPI bez bibliotek (`prom-client`, generatorów) | mało zależności; OpenAPI z rejestru tras, więc nie rozjedzie się z kodem |
 | `nodemailer` przypięty na sztywno (10.0.11) | starsze wersje miały znane podatności; świeższe miały mniej niż 2 tygodnie |
 
@@ -123,7 +127,7 @@ npm test                 # 87 testów jednostkowych (bez sieci)
 
 ```bash
 npm run env:up           # środowisko testowe (Grafana, InfluxDB, Mailpit) + .env.dev
-npm run test:e2e         # 10 testów end-to-end
+npm run test:e2e         # 13 testów end-to-end
 npm run env:app          # aplikacja w kontenerze, http://localhost:3001
 npm run cli:dev -- doctor
 npm run cli:dev -- provision plan storage-space --update --prune

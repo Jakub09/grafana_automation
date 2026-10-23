@@ -1,5 +1,5 @@
 import type { CanvasRenderingContext2D } from 'canvas';
-import { Chart } from '../../domain/charting/chart';
+import { Chart, timeAxisFormat } from '../../domain/charting/chart';
 
 export interface Box {
     x: number;
@@ -187,6 +187,7 @@ export function drawChart(ctx: CanvasRenderingContext2D, chart: Chart, box: Box,
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     const xGridLines = 6;
+    const axisFormat = timeAxisFormat(rangeX);
     for (let i = 0; i <= xGridLines; i++) {
         const t = minX + (rangeX / xGridLines) * i;
         const x = toX(t);
@@ -195,8 +196,11 @@ export function drawChart(ctx: CanvasRenderingContext2D, chart: Chart, box: Box,
         ctx.lineTo(x, padding.top + graphHeight);
         ctx.stroke();
         const d = new Date(t);
-        ctx.fillText(`${pad(d.getDate())}.${pad(d.getMonth() + 1)}`, x, padding.top + graphHeight + 8 * s);
-        ctx.fillText(`${pad(d.getHours())}:${pad(d.getMinutes())}`, x, padding.top + graphHeight + 12 * s + fontSize);
+        const [line1, line2] = axisFormat === 'datetime' ? [`${pad(d.getDate())}.${pad(d.getMonth() + 1)}`, `${pad(d.getHours())}:${pad(d.getMinutes())}`]
+            : axisFormat === 'date' ? [`${pad(d.getDate())}.${pad(d.getMonth() + 1)}`, String(d.getFullYear())]
+            : [`${pad(d.getMonth() + 1)}.${d.getFullYear()}`, ''];
+        ctx.fillText(line1, x, padding.top + graphHeight + 8 * s);
+        if (line2) ctx.fillText(line2, x, padding.top + graphHeight + 12 * s + fontSize);
     }
 
     // 7. Serie danych: wypełnienie gradientem, linia, kropki

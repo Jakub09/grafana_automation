@@ -34,7 +34,7 @@ const percent = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}$
 export function statsTable(rendered: RenderedChart): { headers: string[]; rows: string[][] } {
     const { chart, comparison } = rendered;
     const divider = chart.valueDivider;
-    const units = chart.displayUnits === 'none' ? '' : ` [${chart.displayUnits}]`;
+    const units = chart.displayUnitLabel ? ` [${chart.displayUnitLabel}]` : '';
     const previous = new Map(comparison?.stats.map(s => [s.label, s.stats]) ?? []);
     return {
         headers: [

@@ -84,6 +84,7 @@ W VS Code plik `report.json` ma podpowiedzi kluczy, opisy i walidację (pole `"$
 | `timeRange` | `"7d"` | domyślny zakres dat wszystkich wykresów |
 | `charts` | `[]` | lista wykresów (raport musi mieć wykres albo ranking) |
 | `rankings` | `[]` | rankingi serii, np. najszybciej rosnące SG ([niżej](#rankingi-najszybciej-rosnące-serie)) |
+| `forecasts` | `[]` | prognozy największej zajętości na lata naprzód ([niżej](#prognoza-największej-zajętości-na-5-lat)) |
 | `output` | | zapis plików (niżej) |
 | `email` | | wysyłka (niżej) |
 
@@ -93,12 +94,12 @@ W VS Code plik `report.json` ma podpowiedzi kluczy, opisy i walidację (pole `"$
 |---|---|
 | `id` | identyfikator do szablonu: `{{CHART:id}}`, `{{TABLE:id}}`, `{{TITLE:id}}`, `{{PERIOD:id}}` |
 | `title` | tytuł wykresu (domyślnie `id` albo tytuł panelu) |
-| `queries` | **własne zapytania**: lista `{ alias, query, color? }` |
+| `queries` | **własne zapytania** jak w Grafanie: `{ refId?, alias, query, unit?, color?, dashed?, hidden? }`, a także wyrażenia (`expression`, `threshold`) i analizy (`analysis`: trend, średnia krocząca, prognoza) ([niżej](#zapytania-jak-w-grafanie-refid-wyrażenia-i-analizy)) |
 | `panel` | **albo** zapytania z istniejącego panelu Grafany: `{ dashboardUid, panelId }` |
 | `blueprint` | **albo** wykresy generowane ze schematu danych, bez pisania zapytań ([niżej](#wykresy-z-blueprintu-bez-pisania-zapytań)) |
 | `timeRange` | własny zakres tego wykresu (nadpisuje zakres raportu) |
 | `interval` | stała agregacja, np. `"1h"`, `"1d"`; domyślnie dobierana do zakresu (ok. 500 punktów) |
-| `unit` | jednostka Grafany: `decgbytes` (automatyczne GB/TB/PB), `percent`… |
+| `unit` | jednostka Grafany: `decgbytes` (automatyczne GB/TB/PB), `percent` (0-100), `percentunit` (0-1, pokazywane jako %)… |
 | `yLabel` | opis osi Y |
 | `database` | baza InfluxDB, gdy inna niż `INFLUXDB_DATABASE` |
 | `analyses` | analizy nakładane na wykres: trend, średnia krocząca, linia progu ([niżej](#analizy-trend-średnia-krocząca-próg)) |
@@ -118,6 +119,66 @@ W JSON cudzysłowy w zapytaniu trzeba zapisać jako `\"`.
 
 **Kolory:** nazwy z Grafany (`red`, `blue`, `green`, `orange`, `yellow`, `purple`, także `dark-red`, `light-blue`…)
 albo `#RRGGBB`. Bez koloru kolejne serie dostają kolory z palety Grafany.
+
+## Zapytania jak w Grafanie: refId, wyrażenia i analizy
+
+Lista `queries` działa jak zakładka *Queries* panelu Grafany. Każdy element ma `refId` (A, B, C…) i jest **jednym**
+z czterech rodzajów:
+
+| Rodzaj | Klucz | Przykład | Wynik |
+|---|---|---|---|
+| zapytanie | `query` | `"SELECT max(\"VAL\") FROM ... GROUP BY time($__interval)"` | serie z InfluxDB |
+| Math | `expression` | `"$A / $B"`, `"$A - $B"`, `"($A / $B) * 100"` (działania + - * / i nawiasy) | działanie punkt po punkcie na seriach (jak *Expression → Math*) |
+| Threshold | `threshold` | `{ "input": "C", "evaluator": "gt", "value": 0.9 }` | 1, gdy warunek spełniony, inaczej 0 (jak *Expression → Threshold*); `evaluator`: `gt`, `lt`, `within_range`, `outside_range` (te dwa z `"range": [od, do]`) |
+| analiza | `analysis` | `{ "type": "forecast", "input": "A", "horizon": "1y" }` | nowe serie wyliczone z serii `input`: trend, średnia krocząca, prognoza… |
+
+Wspólne pola:
+
+| Pole | Znaczenie |
+|---|---|
+| `refId` | nazwa do odwołań (`$A`, `"input": "A"`); domyślnie kolejne litery A, B, C… pomijając już użyte |
+| `alias` | nazwa w legendzie (w zapytaniu z `GROUP BY` może zawierać `$tag_NAZWA`); przy analizie zastępuje domyślną etykietę |
+| `unit` | jednostka tej serii, gdy inna niż wykresu, np. `percentunit` dla `$A / $B` na wykresie w GB. Seria trafia wtedy na **prawą oś Y** |
+| `color`, `dashed` | kolor (nazwa z Grafany albo `#RRGGBB`) i linia przerywana |
+| `hidden` | serii nie rysuje się na wykresie ani nie pokazuje w tabeli, ale wyrażenia i analizy mogą z niej korzystać (odpowiednik „oka” w Grafanie) |
+
+Przykład: zajętość w GB, pojemność jako przerywana linia, procent zajętości (ukryty, wejście dla progu),
+średnia 30-dniowa, trend i prognoza na rok:
+
+```json
+"queries": [
+  { "refId": "A", "alias": "USED.GB",  "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG2' AND \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval) fill(none)" },
+  { "refId": "B", "alias": "TOTAL.GB", "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG2' AND \"MTYPE\" = 'TOTAL.GB' AND $timeFilter GROUP BY time($__interval) fill(none)", "color": "purple", "dashed": true },
+  { "refId": "C", "alias": "Zajętość", "expression": "$A / $B", "unit": "percentunit", "hidden": true },
+  { "refId": "D", "alias": "Powyżej 90%", "threshold": { "input": "C", "evaluator": "gt", "value": 0.9 }, "unit": "bool", "color": "red" },
+  { "refId": "E", "alias": "Średnia 30 dni", "analysis": { "type": "moving-average", "input": "A", "window": "30d" } },
+  { "refId": "F", "alias": "Trend", "analysis": { "type": "trend", "input": "A", "forecast": "90d", "threshold": 15000 } },
+  { "refId": "G", "alias": "Prognoza {quantile}", "analysis": { "type": "forecast", "input": "A", "horizon": "1y", "quantiles": ["p50", "p95"], "capacity": 15000 } }
+]
+```
+
+Analizy w `analysis` (`input` to refId serii wejściowej; reszta opcji jak w [`analyses`](#analizy-trend-średnia-krocząca-próg)):
+
+| `type` | Opcje | Wynik |
+|---|---|---|
+| `trend` | `forecast`, `threshold`, `showRate` | linia regresji liniowej i notatka z tempem / datą osiągnięcia progu |
+| `moving-average` | `window`, `hideSource` | średnia krocząca |
+| `forecast` | `horizon` (domyślnie `"1y"`), `quantiles` (`p05`, `p50`, `p95`, `p99`; domyślnie `["p50", "p95"]`), `simulations` (domyślnie 1000), `trendModel` (`theil-sen` domyślnie, `linear`, `loess`, `quantile`, `auto`), `capacity`, `seed` | linie kwantyli przyszłej wartości z symulacji Monte Carlo (trend, odchylenia, skoki z EVT, zmiany tempa); notatka z maksimum P50/P95 w horyzoncie i, z `capacity`, z prawdopodobieństwem przekroczenia |
+| `threshold` | `value` | pozioma linia progu |
+| `threshold-crossing` | `value`, `evaluator` | pionowa linia w chwili ostatniego przekroczenia progu |
+
+Uwagi:
+
+- `{quantile}` w aliasie prognozy zamienia się na P5/P50/P95/P99 (jedna seria na każdy kwantyl). Bez niego,
+  przy kilku kwantylach, nazwa kwantyla jest dopisywana na końcu.
+- Analiza jest liczona z serii `input` takiej, jak ją zwróciła baza albo wyrażenie, więc może też działać na
+  wyniku Math, np. trend procentu zajętości: `{ "analysis": { "type": "trend", "input": "C" } }`.
+- Wyrażenia i analizy mogą odwoływać się tylko do refId z tego samego wykresu. Literówka w odwołaniu jest błędem
+  przy `report validate`.
+- `forecast` na wykresie to wersja skrócona. Pełna analiza (tabele, backtest, EVT, wnioski) to sekcja
+  [`forecasts`](#prognoza-największej-zajętości-na-5-lat).
+- Stary zapis `{ alias, query, color }` oraz lista `analyses` działają bez zmian.
+- Przykład: `dev/reports/expressions-dev/report.json`.
 
 ## Analizy: trend, średnia krocząca, próg
 
@@ -214,6 +275,97 @@ wtedy wszystkie serie wszystkich paneli schematu.
 | `limit` | `10` | liczba wierszy |
 | `threshold` | – | próg (jednostki danych, np. GB): kolumna „Osiągnie …” |
 | `unit`, `timeRange`, `interval`, `database`, `attention` | | jak przy wykresie |
+
+## Prognoza największej zajętości (na 5 lat)
+
+Prognoza odpowiada na pytanie: **ile najwięcej miejsca może być zajęte w ciągu kolejnych N lat**, a nie tylko
+„ile będzie na ostatni dzień”. Wejściem są pomiary dzienne z kilku lat (najlepiej 5). Wynikiem jest rozkład
+maksimum z tysięcy symulowanych scenariuszy: P50, P95, P99, prawdopodobieństwo przekroczenia pojemności i
+maksima w kolejnych latach.
+
+```jsonc
+"forecasts": [
+  {
+    "id": "sg5y",
+    "title": "Zajętość SG - prognoza 5 lat",
+    "unit": "decgbytes",
+    "timeRange": "5y",          // historia
+    "horizon": "5y",            // horyzont prognozy
+    "capacity": { "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"MTYPE\" = 'TOTAL.GB' AND $timeFilter GROUP BY time($__interval), \"LPAR\", \"SGN\" fill(none)" },
+    "attentionProbability": 0.1, // "wymaga uwagi", gdy P(przekroczenia pojemności) >= 10%
+    "details": 5,               // pełna analiza dla 5 najbardziej zagrożonych serii
+    "queries": [
+      { "alias": "$tag_LPAR / $tag_SGN",
+        "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval), \"LPAR\", \"SGN\" fill(none)" }
+    ]
+  }
+]
+```
+
+W szablonie: `{{FORECAST:id}}` albo `{{FORECASTS}}`. Zapytanie z `GROUP BY` tagu daje osobną analizę każdej serii
+(np. każdego SG). Historia jest zawsze pobierana z interwałem 1 dzień, a z kilku pomiarów w ciągu dnia brane jest
+maksimum. Pojemność z zapytania jest dopasowywana do serii po etykiecie (ten sam `alias`); może to być też liczba,
+np. `"capacity": 20000`.
+
+### Co jest w raporcie
+
+1. **Tabela zbiorcza** wszystkich serii, od najbardziej zagrożonej: ostatnia wartość, tempo trendu, model,
+   maksimum P50/P95/P99, pojemność, prawdopodobieństwo jej przekroczenia i data, w której osiągnie ją sam trend.
+2. Dla `details` najbardziej zagrożonych serii:
+   - **wykres**: historia, trend z przedłużeniem, wachlarz prognozy (P50, P95, P99), pojemność, punkty zmiany tempa,
+   - **wnioski** w zwykłym języku (np. „Z prawdopodobieństwem 95% największa zajętość w ciągu 5 lat nie przekroczy
+     25,9 TB”),
+   - tabele: rozkład maksimum, maksima w kolejnych latach, porównanie modeli trendu, analiza danych, odchylenia
+     od trendu, ekstrema (EVT, dobór progu), punkty zmiany tempa, największe zdarzenia, walidacja historyczna.
+
+### Metoda (krok po kroku)
+
+| Etap | Co się dzieje | Narzędzia |
+|---|---|---|
+| 1. Analiza danych (EDA) | braki i luki (do `maxGapDays` uzupełniane interpolacją), duplikaty, wartości ujemne, „zamrożony” pomiar, nietypowe przyrosty | statystyki opisowe, percentyle, histogram, przyrosty dzień do dnia, odporny z-score na MAD |
+| 2. Trend | porównanie modeli: liniowy, **Theil-Sen** (odporny na wartości odstające), **LOESS** (śledzi zmiany tempa), regresja kwantylowa (P95, porównawczo). `trendModel: "auto"` wybiera model z najmniejszym błędem prognozy w backteście | MAE, RMSE, backtest |
+| 3. Odchylenia od trendu | reszty, ich pamięć dzień do dnia (AR(1)), autokorelacja | ACF, MAD |
+| 4. Ekstrema | największe szczyty odchyleń, odróżnione od codziennych wahań | detekcja szczytów z istotnością (*prominence*) i minimalnym odstępem |
+| 5. EVT | skoki ponad typową zmienność: **Peaks Over Threshold** z rozkładem **GPD** (MLE, start z PWM), deklasteryzacja zdarzeń, diagnostyka progu dla kilku kwantyli, poziom zwrotu „raz na 5 lat” | POT/GPD |
+| 6. Zmiany tempa | punkty zmiany tempa wzrostu (np. po migracji), wykrywane na tygodniowych medianach (odporne na chwilowe skoki); z `trendFromLastChange: true` trend liczony od ostatniej zmiany | segmentacja binarna z karą BIC |
+| 7. Monte Carlo | `simulations` ścieżek na cały horyzont: trend (nachylenie z **bootstrapu blokowego**) + odchylenia AR(1) z losowymi innowacjami (zwykłe z bootstrapu blokowego, duże z GPD) + **zmiany reżimu** (tempo może się zmienić z częstością i o wielkość jak w historii). Z każdej ścieżki brane jest maksimum | symulacja, bootstrap |
+| 8. Walidacja | backtest z przesuwanym oknem: prognoza maksimum z danych „do dnia X” porównana z tym, co się potem stało; pokrycie przedziału P95, błąd P50, stabilność nachylenia | backtest |
+
+Wyniki są **powtarzalne**: ten sam raport z tymi samymi danymi i `seed` daje te same liczby.
+
+### Opcje
+
+| Klucz | Domyślnie | Znaczenie |
+|---|---|---|
+| `timeRange`, `horizon` | `5y`, `5y` | historia i horyzont (`"18M"`, `"365d"`…) |
+| `simulations` | `2000` | ścieżki Monte Carlo na serię (więcej = dokładniejsze P99, dłużej) |
+| `trendModel` | `auto` | `linear`, `theil-sen`, `loess`, `quantile` albo `auto` |
+| `trendFromLastChange` | `false` | trend od ostatniej zmiany tempa, jeśli segment ma co najmniej rok |
+| `loessSpan`, `quantileTau` | `0.3`, `0.95` | okno LOESS, kwantyl regresji kwantylowej |
+| `evt.thresholdQuantile` | `0.95` | próg POT (kwantyl), ale nie niżej niż `mediana + evt.minSigmas · odporne sd` (domyślnie 3) |
+| `evt.runLength` | `3` | dni bez przekroczenia, które kończą jedno zdarzenie |
+| `evt.maxJumpFactor` | `3` | skok w symulacji najwyżej tyle razy większy od największego zaobserwowanego (ogranicza ekstrapolację) |
+| `backtest` | `{ enabled: true, origins: 5, simulations: 300 }` | walidacja historyczna |
+| `maxGapDays` | `7` | luki do tylu dni są uzupełniane |
+| `cache` | `true` | historia z pamięci podręcznej - z InfluxDB tylko ostatnie dni ([niżej](#obciążenie-cpu-i-influxdb)) |
+| `capacity`, `attentionProbability` | – | pojemność (liczba albo zapytanie) i próg „wymaga uwagi” |
+| `details` | `3` | ile serii ma pełną analizę z wykresem |
+| `seed` | stałe | ziarno losowania |
+
+### Jak czytać wyniki i ograniczenia
+
+- **P95 maksimum** to wartość, której największa zajętość w horyzoncie nie przekroczy z prawdopodobieństwem 95%,
+  przy założeniu, że przyszłość zachowuje się jak historia: podobny trend, zmienność, skoki i zmiany tempa.
+  Model nie przewidzi zdarzeń bez precedensu, np. nagłego podwojenia danych przez nowy system.
+- Zaleca się **co najmniej 2–3 lata** historii; przy krótszej raport ostrzega. Walidacja wymaga co najmniej roku
+  danych treningowych i okna testowego.
+- **Pokrycie w walidacji** wyraźnie poniżej 95% (raport ostrzega przy < 60%) oznacza, że model zaniża ryzyko.
+  Wtedy warto włączyć `trendFromLastChange`, zwiększyć `evt.maxJumpFactor` albo sprawdzić dane (EDA).
+- **ξ (kształt ogona)**: > 0 to ciężki ogon (zdarzają się bardzo duże skoki), ≈ 0 to ogon wykładniczy, < 0 to skoki
+  ograniczone z góry. ξ bliskie −1 oznacza skoki o zbliżonej wielkości.
+- **Czas**: ok. 0,5–1 s na serię przy 2000 symulacjach i backteście. Przy setkach serii raport generuje się
+  minuty (uruchamiaj z crona, np. raz w miesiącu); `simulations` i `backtest.origins` skracają czas.
+- Przykład: `dev/reports/forecast-dev` na danych testowych 5 lat (pomiar `HF.STG_DAILY` w środowisku dev).
 
 ## Wykresy z blueprintu (bez pisania zapytań)
 
@@ -348,6 +500,7 @@ Szablon to zwykły HTML ze znacznikami w podwójnych klamrach:
 | `{{NOTES:id}}` | notatki analiz (np. tempo trendu, data osiągnięcia progu) |
 | `{{CHARTS}}` | wszystkie wykresy po kolei (tytuł, zakres, wykres, notatki, tabela); najprostszy szablon |
 | `{{RANKING:id}}`, `{{RANKINGS}}` | tabelę rankingu / wszystkie rankingi z nagłówkami |
+| `{{FORECAST:id}}`, `{{FORECASTS}}` | prognozę (tabela zbiorcza, wykresy, wnioski, tabele) / wszystkie prognozy |
 | `{{ATTENTION}}`, `{{ATTENTION_COUNT}}` | ramkę „Wymaga uwagi” (pusta, gdy nic) / liczbę pozycji |
 | `{{#IF X}}…{{#ELSE}}…{{/IF}}`, `{{#UNLESS X}}…{{/UNLESS}}` | sekcje warunkowe ([wyżej](#wymaga-uwagi-i-sekcje-warunkowe)) |
 
@@ -378,6 +531,49 @@ Zakres w definicji jest względny (`now-1M/M`), więc ten sam wpis co miesiąc d
 
 Raport alarmowy (`onlyIfAttention`) można uruchamiać częściej, np. codziennie:
 `0 8 * * *  cd $APP && /usr/bin/node --env-file=.env dist/cli.js report run storage-alarm >> logs/cron.log 2>&1`.
+
+## Obciążenie CPU i InfluxDB
+
+Raport z prognozą liczy dla każdej serii kilka modeli trendu i kilka tysięcy symulacji: ok. 0,25 s CPU na serię
+(5 lat historii, domyślne opcje), czyli przy 300 storage groupach ok. 1-1,5 minuty jednego rdzenia. Wykresy
+i rankingi to głównie zapytania do InfluxDB. Ograniczenia (zmienne w `.env`):
+
+| Co | Jak | Ustawienie |
+|---|---|---|
+| **Historia prognoz** | pierwsze uruchomienie pobiera całą historię (np. 5 lat) i zapisuje ją w pliku; kolejne pobierają z InfluxDB tylko ostatnie 7 dni, a całość raz na 30 dni (poprawki danych, nowe / usunięte serie). Zmiana zapytania albo dłuższy `timeRange` = pobranie całości | `REPORT_CACHE_PATH`, `REPORT_CACHE_REFRESH_DAYS`, `REPORT_CACHE_FULL_REFRESH_DAYS`; w prognozie `"cache": false` wyłącza |
+| **Zapytania do InfluxDB** | najwyżej N naraz, kolejne czekają; opcjonalnie odstęp między nimi | `INFLUXDB_MAX_CONCURRENT_QUERIES` (4), `INFLUXDB_QUERY_INTERVAL_MS` (0) |
+| **CPU** | po każdym wykresie / serii prognozy przerwa proporcjonalna do zużytego CPU: `50` = średnio pół rdzenia (raport trwa ok. 2× dłużej) | `REPORT_CPU_LIMIT` (100) |
+| **Priorytet** | `report run` z CLI działa z obniżonym priorytetem (`nice`) - inne procesy na serwerze mają pierwszeństwo | `REPORT_NICE` (10) |
+| **Kilka raportów naraz** | serwer (API) generuje raporty po kolei, kolejne czekają | `REPORT_MAX_CONCURRENT` (1) |
+| **Rozłożenie w czasie** | `report run <id> --jitter 30m` - start z losowym opóźnieniem 0-30 min | opcja CLI |
+
+Jednorazowo bez ograniczeń (np. pilny raport ręcznie): `report run <id> --no-limits` (pełne CPU, zwykły priorytet,
+zapytania bez kolejki), a `--no-cache` dodatkowo pobiera całą historię prognoz z InfluxDB z pominięciem pamięci podręcznej.
+
+Przykład dla słabszego serwera i obciążonej bazy:
+
+```bash
+REPORT_CPU_LIMIT=50
+INFLUXDB_MAX_CONCURRENT_QUERIES=2
+INFLUXDB_QUERY_INTERVAL_MS=200
+```
+
+```cron
+# raporty o różnych porach, ciężka prognoza w nocy, z losowym przesunięciem
+0 2 * * 1   cd $APP && /usr/bin/node --env-file=.env dist/cli.js report run storage-forecast --jitter 1h >> logs/cron.log 2>&1
+0 7 * * 1   cd $APP && /usr/bin/node --env-file=.env dist/cli.js report run weekly-storage  --jitter 15m >> logs/cron.log 2>&1
+```
+
+Wskazówki:
+
+- **Jedno zapytanie z `GROUP BY` zamiast wielu.** `... GROUP BY time($__interval), "LPAR", "SGN"` z aliasem
+  `$tag_LPAR / $tag_SGN` to jedno zapytanie dla wszystkich SG zamiast setek osobnych.
+- **Dane dzienne: `"interval": "1d"`.** Bez tego zakres 90 dni dzielony jest na ok. 500 punktów (kubełki co kilka godzin,
+  w większości puste).
+- **Mniej symulacji.** `simulations: 1000` zamiast 2000 skraca symulację o połowę; kwantyle P50/P95 zmieniają się
+  nieznacznie. Najdroższy jest `trendModel: "auto"` z backtestem: stały model, np. `"theil-sen"`, jest ok. 1,5× szybszy.
+- W logu każdego raportu: czas CPU i przerw (`obliczenia - CPU … ms, przerwy … ms`), tryb pobrania historii prognozy
+  (`z pamięci podręcznej, z InfluxDB 8 dni`) i czas oczekiwania w kolejce.
 
 ## Problemy
 

@@ -24,6 +24,7 @@ import { GrafanaDashboardRepository } from '../infrastructure/grafana/grafana-da
 import { GrafanaHttpClient } from '../infrastructure/grafana/grafana-http.client';
 import { InfluxMetricsRepository } from '../infrastructure/influx/influx-metrics.repository';
 import { SqliteNotificationQueue } from '../infrastructure/queue/sqlite-notification-queue';
+import { SqliteSeriesHistoryCache } from '../infrastructure/cache/sqlite-series-history.cache';
 import { GrafanaWebhookPayload, toAlertNotification } from '../interfaces/http/webhooks/grafana-webhook.mapper';
 
 /**
@@ -48,6 +49,9 @@ export async function createContainer(config: AppConfig) {
     const charts = new ChartService(metrics, renderer, config.charts.outputPath, new GrafanaDatasourceResolver(grafana));
     const blueprints = new JsonBlueprintRepository(config.paths.blueprints, config.paths.schemas);
 
+    let history: SqliteSeriesHistoryCache | null = null;
+    const historyCache = () => (history ??= new SqliteSeriesHistoryCache(config.reports.cachePath!));
+
     const provisioning = new ProvisioningService(blueprints, metrics, dashboardRepository, alertRuleRepository, provisioningDefaults);
     const reports = new ReportService(
         new JsonReportDefinitionRepository(config.paths.reports),
@@ -56,7 +60,20 @@ export async function createContainer(config: AppConfig) {
         templates,
         mail,
         new FilesystemReportWriter(new CanvasPdfRenderer()),
-        { outputPath: config.paths.reportsOutput },
+        {
+            outputPath: config.paths.reportsOutput,
+            cpuLimitPercent: config.reports.cpuLimitPercent,
+            maxConcurrent: config.reports.maxConcurrent,
+            history: config.reports.cachePath ? {
+                // plik otwierany przy pierwszym użyciu (raport z prognozą)
+                cache: {
+                    get: key => historyCache().get(key),
+                    put: (key, entry, description) => historyCache().put(key, entry, description),
+                },
+                refreshDays: config.reports.cacheRefreshDays,
+                fullRefreshDays: config.reports.cacheFullRefreshDays,
+            } : undefined,
+        },
         {
             // raporty z blueprintu: te same panele i zapytania, które generuje provisioning
             plan: name => provisioning.plannedDashboards(name),
@@ -103,6 +120,7 @@ export async function createContainer(config: AppConfig) {
         async close(): Promise<void> {
             await delivery?.stop();
             queue?.close();
+            history?.close();
         },
     };
 }

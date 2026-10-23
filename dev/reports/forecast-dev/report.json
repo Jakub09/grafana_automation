@@ -1,0 +1,41 @@
+{
+  "$schema": "../../../schemas/report.schema.json",
+  "title": "DEV: prognoza zajętości na 5 lat",
+  "description": "Prognoza największej zajętości storage groups w ciągu 5 lat: trend, ekstrema (EVT), symulacja Monte Carlo i walidacja historyczna.",
+  "template": "template.html",
+  "timeRange": "5y",
+  "forecasts": [
+    {
+      "id": "sg5y",
+      "title": "Zajętość SG - prognoza 5 lat",
+      "unit": "decgbytes",
+      "timeRange": "5y",
+      "horizon": "5y",
+      "simulations": 2000,
+      "trendFromLastChange": true,
+      "capacity": {
+        "query": "SELECT max(\"VAL\") FROM \"HF.STG_DAILY\" WHERE \"MTYPE\" = 'TOTAL.GB' AND $timeFilter GROUP BY time($__interval), \"LPAR\", \"SGN\" fill(none)"
+      },
+      "attentionProbability": 0.1,
+      "details": 3,
+      "queries": [
+        {
+          "alias": "$tag_LPAR / $tag_SGN",
+          "query": "SELECT max(\"VAL\") FROM \"HF.STG_DAILY\" WHERE \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval), \"LPAR\", \"SGN\" fill(none)"
+        }
+      ]
+    }
+  ],
+  "output": {
+    "formats": [
+      "html",
+      "pdf"
+    ]
+  },
+  "email": {
+    "recipients": [
+      "storage-team@dev.local"
+    ],
+    "subject": "[PROGNOZA] {title}{attention}"
+  }
+}

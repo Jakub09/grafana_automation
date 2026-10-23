@@ -396,14 +396,19 @@ export class Blueprint {
             + `WHERE ${where} AND $timeFilter GROUP BY ${groupBy} fill(none)`;
     }
 
+    /**
+     * Znaczniki zapytań. Nazwy i wartości tagów z danych są escapowane (\\, ', ") - w zapytaniu stoją w '{panel}'
+     * albo "{field}", więc wartość z apostrofem (np. O'BRIEN) nie psuje zapytania ani nie dopisuje do niego własnego InfluxQL.
+     */
     private templateVars(dashboard: string, panel: string, series: string | undefined, field: string, where: string, interval: string) {
+        const q = (value: string | undefined) => value?.replace(/[\\'"]/g, '\\$&');
         return {
-            measurement: this.props.measurement,
-            field,
+            measurement: q(this.props.measurement),
+            field: q(field),
             aggregation: this.props.aggregation,
-            dashboard,
-            panel,
-            series,
+            dashboard: q(dashboard),
+            panel: q(panel),
+            series: q(series),
             where,
             interval,
         };

@@ -14,6 +14,8 @@ src/
     charting/                     Chart (niezależny od silnika), jednostki GB/TB/PB, paleta kolorów
     provisioning/                 Blueprint (schemat danych), planProvisioning (stan docelowy) i provisioning-diff
                                   (diff paneli, zapytań i reguł, typy akcji planu) - czyste funkcje
+    forecasting/                  prognozy: statystyki (stats), trend (OLS, Theil-Sen, LOESS, kwantylowa), EVT (POT/GPD,
+                                  Nelder-Mead), szczyty, punkty zmiany, bootstrap blokowy, Monte Carlo, backtest - czysty TS
     reporting/                    ReportDefinition (wykresy: zapytania / panel / blueprint, porównanie, rankingi),
                                   attention (warunki "wymaga uwagi"), ranking (tempo z trendu) - czyste funkcje
     notification/                 EmailMessage, szablony HTML {{ZNACZNIK}} z blokami {{#IF}} / {{#UNLESS}}
@@ -173,7 +175,7 @@ produkcja działa bez nich.
 npm run env:up        # usługi + dane testowe + konfiguracja Grafany + plik .env.dev
 npm run env:app       # aplikacja w kontenerze (gnuplot), port 3001; zawsze odtwarza kontener z aktualnym kodem
 npm run env:feed      # (w osobnym terminalu) bieżące dane co minutę, żeby alerty nie przechodziły w NoData
-npm run test:e2e      # testy end-to-end w kontenerze aplikacji
+npm run test:e2e      # testy end-to-end w kontenerze aplikacji; na starcie czyszczą dane InfluxDB (seed od nowa) i obiekty blueprintów dev w Grafanie - można je powtarzać
 npm run cli:dev -- provision apply --all
 npm run env:logs      # logi kontenerów
 npm run env:recreate  # odtworzenie kontenerów (np. po zmianie wersji obrazu), dane zostają

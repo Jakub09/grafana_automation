@@ -185,6 +185,7 @@ const definition = (overrides: Partial<ReportDefinitionProps> = {}) => new Repor
         { id: 'empty', title: 'Pusty', timeRange: { from: '2026-09-01', to: '2026-09-30' }, source: { type: 'queries', queries: [{ alias: 'S', query: 'SELECT EMPTY' }] } },
     ],
     rankings: [],
+    forecasts: [],
     output: { formats: ['html'], fileName: '{id}-{date}', pdf: { format: 'A4', landscape: false } },
     email: { enabled: true, recipients: ['a@x.pl'], subject: '[RAPORT] {title} - {date}', attachPdf: false, onlyIfAttention: false },
     ...overrides,

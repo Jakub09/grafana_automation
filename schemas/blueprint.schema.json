@@ -255,7 +255,7 @@
           },
           "hidden": {
             "type": "boolean",
-            "description": "Zapytanie liczone, ale nierysowane (np. składnik wyrażenia)"
+            "description": "Ukryte (Grafana: ikona oka, \"hide\"): zapytanie, wyrażenie albo próg liczone, ale nierysowane - np. składnik wyrażenia $A / $B. Zmianę w istniejących panelach (także odkrycie: false albo usunięcie klucza) wprowadza --update"
           }
         },
         "additionalProperties": false
@@ -347,7 +347,7 @@
           },
           "hidden": {
             "type": "boolean",
-            "description": "Zapytanie liczone, ale nierysowane (np. składnik wyrażenia)"
+            "description": "Ukryte (Grafana: ikona oka, \"hide\"): zapytanie, wyrażenie albo próg liczone, ale nierysowane - np. składnik wyrażenia $A / $B. Zmianę w istniejących panelach (także odkrycie: false albo usunięcie klucza) wprowadza --update"
           }
         },
         "additionalProperties": false

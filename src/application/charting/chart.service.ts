@@ -15,16 +15,21 @@ import { metrics } from '../../shared/metrics';
 import { formatDisplayDate } from '../../shared/time-format';
 import { ChartRenderer, DatabaseResolver } from '../ports';
 import { ChartAnalysis } from './analysis';
-import { createAnalysis } from './analyses';
+import { AnalysisConfig, createAnalysis } from './analyses';
+import { CLASSIC_PALETTE, resolveColor } from '../../domain/charting/palette';
 
 export interface SeriesSpec {
     /** Identyfikator zapytania - wyrażenia "math" odwołują się do niego ($A) */
     refId?: string;
     /** InfluxQL albo, przy type "math", wyrażenie Grafany, np. "$A / $B" */
     query: string;
-    /** math - wyrażenie z innych zapytań; threshold - 1/0 wg warunku na zapytaniu "query" (refId wejścia) */
-    type?: 'math' | 'threshold';
+    /**
+     * math - wyrażenie z innych zapytań; threshold - 1/0 wg warunku na zapytaniu "query" (refId wejścia);
+     * analysis - analiza (trend, średnia krocząca, prognoza...) serii zapytania "query" (refId wejścia)
+     */
+    type?: 'math' | 'threshold' | 'analysis';
     condition?: ThresholdCondition;
+    analysis?: AnalysisConfig;
     /** Jednostka serii, gdy inna niż wykresu - prawa oś Y */
     unit?: string;
     /** Pobierane / liczone, ale nierysowane (np. składniki wyrażenia) */
@@ -67,6 +72,9 @@ export interface LabeledSeries {
     color: string | null;
     dashed?: boolean;
     unit?: string;
+    /** refId zapytania, z którego pochodzi (wejście analiz) */
+    refId?: string;
+    hidden?: boolean;
 }
 
 export interface RenderedChart {
@@ -135,7 +143,7 @@ export class ChartService {
     /** Serie z bazy z etykietami jak na wykresie - bez rysowania (rankingi, ocena "wymaga uwagi") */
     public async fetchSeries(spec: Pick<ChartSpec, 'series' | 'range' | 'database' | 'datasourceUid' | 'interval' | 'minInterval' | 'fixedColor'>): Promise<LabeledSeries[]> {
         const database = spec.database ?? await this.databases?.databaseFor(spec.datasourceUid);
-        return this.querySeries(spec, spec.range, database);
+        return (await this.querySeries(spec, spec.range, database)).filter(s => !s.hidden);
     }
 
     private async querySeries(
@@ -149,23 +157,26 @@ export class ChartService {
         });
         const byRef = new Map<string, TimeSeries[]>();
         spec.series.forEach((s, i) => { if (s.refId && results[i]) byRef.set(s.refId, results[i]); });
-        spec.series.forEach((s, i) => {
-            if (!s.type) return;
-            if (s.type === 'math') {
-                results[i] = new MathExpression(s.query).apply(byRef);
-            } else {
-                const input = byRef.get(s.query);
-                if (!input) throw new ValidationError(`Próg ${s.refId ?? ''}: brak zapytania wejściowego ${s.query}`);
-                results[i] = applyThreshold(input, s.condition!);
+        // wyrażenia w kolejności zależności (jak w Grafanie: C = $A / $D może stać przed D)
+        let pending = spec.series.map((s, i) => ({ s, i })).filter(({ s }) => s.type === 'math' || s.type === 'threshold');
+        while (pending.length) {
+            const ready = pending.filter(({ s }) => (s.type === 'math' ? new MathExpression(s.query).refs : [s.query]).every(r => byRef.has(r)));
+            if (!ready.length) {
+                const { s } = pending[0];
+                throw new ValidationError(`Wyrażenie ${s.refId ?? s.query}: brak zapytania wejściowego albo odwołanie cykliczne (${s.query})`);
             }
-            if (s.refId) byRef.set(s.refId, results[i]);
-        });
+            for (const { s, i } of ready) {
+                results[i] = s.type === 'math' ? new MathExpression(s.query).apply(byRef) : applyThreshold(byRef.get(s.query)!, s.condition!);
+                if (s.refId) byRef.set(s.refId, results[i]);
+            }
+            pending = pending.filter(p => !ready.includes(p));
+        }
 
-        const visible = spec.series.filter(s => !s.hidden);
+        const visible = spec.series.filter(s => !s.hidden && s.type !== 'analysis');
         const labeled: LabeledSeries[] = [];
         results.forEach((seriesList, i) => {
             const s = spec.series[i];
-            if (s.hidden) return;
+            if (!seriesList) return; // analizy liczone osobno (po zbudowaniu wykresu)
             const multi = seriesList.length > 1;
             const alias = s.alias ?? (s.type ? s.refId : undefined);
             const aliasHasTags = /\$tag_|\[\[tag_/.test(alias ?? '');
@@ -178,13 +189,17 @@ export class ChartService {
                     label = `${label} (${Object.values(ts.tags).join(', ')})`;
                 }
                 const single = visible.length === 1 && !multi;
-                labeled.push({ label, points: ts.points, color: s.color ?? (single ? spec.fixedColor ?? null : null), dashed: s.dashed, unit: s.unit });
+                labeled.push({
+                    label, points: ts.points, color: s.color ?? (single ? spec.fixedColor ?? null : null), dashed: s.dashed, unit: s.unit,
+                    refId: s.refId, hidden: s.hidden,
+                });
             }
         });
         return labeled;
     }
 
     private async buildWithComparison(spec: ChartSpec): Promise<{ chart: Chart; comparison?: RenderedChart['comparison'] }> {
+        const analysisInputs = new Set(spec.series.filter(s => s.type === 'analysis').map(s => s.query));
         const chart = new Chart({
             title: spec.title,
             yLabel: spec.yLabel,
@@ -194,17 +209,22 @@ export class ChartService {
             xRange: { from: spec.range.from.getTime(), to: spec.range.to.getTime() },
             yMin: spec.yMin,
             yMax: spec.yMax,
-            rightUnit: spec.series.find(s => !s.hidden && s.unit && s.unit !== spec.grafanaUnit)?.unit,
+            // prawa oś: widoczna seria w innej jednostce albo ukryte wejście analizy (np. ukryte $A / $B z trendem)
+            rightUnit: spec.series.find(s => (!s.hidden || (s.refId && analysisInputs.has(s.refId))) && s.unit && s.unit !== spec.grafanaUnit)?.unit,
+            unit: spec.grafanaUnit,
         });
 
         const database = spec.database ?? await this.databases?.databaseFor(spec.datasourceUid);
-        for (const s of await this.querySeries(spec, spec.range, database)) {
+        const all = await this.querySeries(spec, spec.range, database);
+        for (const s of all.filter(x => !x.hidden)) {
             chart.addSeries(s.label, s.points, s.color, {
                 ...(s.dashed ? { style: { dashed: true, fill: false } } : {}),
                 axis: s.unit && s.unit !== spec.grafanaUnit ? 'right' : 'left',
             });
         }
-        if (chart.isEmpty) return { chart };
+        // brak danych: żadne zapytanie nic nie zwróciło (ukryte wejście analiz to nie brak danych)
+        if (!all.some(s => s.points.length)) return { chart };
+        this.applyQueryAnalyses(chart, spec, all);
 
         let comparison: RenderedChart['comparison'];
         if (spec.comparison) {
@@ -232,6 +252,31 @@ export class ChartService {
         return { chart, comparison };
     }
 
+    /** Analizy jako zapytania (refId + input): wynik z serii wejścia, na osi wejścia, etykieta z aliasu */
+    private applyQueryAnalyses(chart: Chart, spec: ChartSpec, all: LabeledSeries[]): void {
+        for (const s of spec.series.filter(x => x.type === 'analysis' && x.analysis)) {
+            const inputs = all.filter(l => l.refId === s.query && l.points.length);
+            if (!inputs.length) continue;
+            const unit = inputs[0].unit ?? spec.grafanaUnit;
+            const axis = inputs[0].unit && inputs[0].unit !== spec.grafanaUnit ? 'right' as const : 'left' as const;
+            const sources = inputs.map(l => ({
+                label: l.label,
+                // kolor jak na wykresie (ukryte wejście - kolor z aliasu zapytania albo kolejny z palety)
+                color: chart.series.find(c => c.label === l.label)?.color ?? resolveColor(l.color) ?? CLASSIC_PALETTE[chart.series.length % CLASSIC_PALETTE.length],
+                points: l.points,
+            }));
+            const analysis = createAnalysis({ ...s.analysis!, ...(s.alias ? { label: s.alias } : {}), ...(s.color ? { color: s.color } : {}) });
+            const result = analysis.apply(sources, { range: spec.range, unit, formatValue: (v: number) => formatValue(v, unit) });
+            for (const derived of result.series ?? []) {
+                chart.addSeries(derived.label, derived.points, derived.color, { style: derived.style, derived: true, axis });
+            }
+            if (result.hideSources?.length) chart.hideSeries(result.hideSources);
+            if (result.extendXRangeTo) chart.extendXRange(result.extendXRangeTo);
+            result.notes?.forEach(note => chart.addNote(note));
+            result.markers?.forEach(m => chart.addMarker(m.timestamp, m.label, m.color));
+        }
+    }
+
     private applyAnalyses(chart: Chart, spec: ChartSpec): void {
         const context = { range: spec.range, unit: spec.grafanaUnit, formatValue: (v: number) => formatValue(v, spec.grafanaUnit) };
         for (const analysis of spec.analyses ?? []) {
@@ -249,13 +294,23 @@ export class ChartService {
         }
     }
 
+    /** Renderowanie przygotowanego wykresu (np. prognozy) do pliku */
+    public async renderChart(chart: Chart, fileStem = 'chart'): Promise<string> {
+        const outputDir = path.resolve(this.outputDir);
+        await fs.mkdir(outputDir, { recursive: true });
+        const filePath = path.join(outputDir, `${fileStem.replace(/[^\w.-]+/g, '_')}-${Date.now()}-${randomUUID().slice(0, 8)}.${this.renderer.fileExtension}`);
+        await this.renderer.render(chart, filePath);
+        metrics.inc('charts_rendered_total', { engine: this.renderer.fileExtension, result: 'ok' });
+        return filePath;
+    }
+
     /**
      * @throws NoDataError gdy żadne zapytanie nie zwróciło punktów
      */
     public async render(spec: ChartSpec, fileStem = 'chart'): Promise<RenderedChart> {
         const started = process.hrtime.bigint();
         const { chart, comparison } = await this.buildWithComparison(spec);
-        if (chart.isEmpty) {
+        if (chart.isEmpty && chart.visibleSeries.length === 0) {
             logger.info(`Wykres "${spec.title}": brak danych`, { chart: { title: spec.title, from: spec.range.from, to: spec.range.to, queries: spec.series.map(s => s.query) } });
             metrics.inc('charts_rendered_total', { engine: this.renderer.fileExtension, result: 'no_data' });
             throw new NoDataError(`Brak danych dla wykresu "${spec.title}"`);

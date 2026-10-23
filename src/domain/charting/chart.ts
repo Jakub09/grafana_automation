@@ -42,6 +42,8 @@ export interface ChartOptions {
     yMax?: number;
     /** Jednostka Grafany prawej osi Y (serie z axis "right") */
     rightUnit?: string;
+    /** Jednostka Grafany lewej osi Y - procenty (percent, percentunit 0-1 -> 0-100%); bajty przez baseUnits */
+    unit?: string;
 }
 
 const SOURCE_STYLE: SeriesStyle = { fill: true, dashed: false, width: 2 };
@@ -59,6 +61,7 @@ export class Chart {
     readonly yMin?: number;
     readonly yMax?: number;
     readonly rightUnit?: string;
+    readonly unit?: string;
     private _xRange?: { from: number; to: number };
     private readonly _series: ChartSeries[] = [];
     private readonly _notes: string[] = [];
@@ -77,6 +80,7 @@ export class Chart {
         this.yMin = options.yMin;
         this.yMax = options.yMax;
         this.rightUnit = options.rightUnit;
+        this.unit = options.unit;
     }
 
     /** Dodaje serię; bez koloru (lub z nieznanym) dostaje kolejny kolor palety */
@@ -162,7 +166,9 @@ export class Chart {
     }
 
     public get rightAxisTitle(): string {
-        return this.rightUnit === 'percent' || this.rightUnit === 'percentunit' ? '[%]' : this.rightUnit ? `[${this.rightUnit}]` : '';
+        if (this.rightUnit === 'percent' || this.rightUnit === 'percentunit') return '[%]';
+        if (this.rightUnit === 'bool') return '[0/1]';
+        return this.rightUnit ? `[${this.rightUnit}]` : '';
     }
 
     /** Jednostka wyświetlana lewej osi, dobrana do największej wartości (GB -> TB -> PB) */
@@ -176,11 +182,26 @@ export class Chart {
 
     /** Dzielnik przeliczający wartości z jednostki bazowej na wyświetlaną */
     public get valueDivider(): number {
+        if (this.unit === 'percentunit') return 0.01;
         return UNIT_DIVIDERS[this.displayUnits] / UNIT_DIVIDERS[this.baseUnits];
     }
 
-    public get yAxisTitle(): string {
-        const units = this.displayUnits;
-        return [this.yLabel, units !== 'none' ? `[${units}]` : ''].filter(Boolean).join(' ');
+    /** Jednostka wartości lewej osi do opisów (TB, %), pusta dla liczb bez jednostki */
+    public get displayUnitLabel(): string {
+        if (this.displayUnits !== 'none') return this.displayUnits;
+        return this.unit === 'percent' || this.unit === 'percentunit' ? '%' : '';
     }
+
+    public get yAxisTitle(): string {
+        const units = this.displayUnitLabel;
+        return [this.yLabel, units ? `[${units}]` : ''].filter(Boolean).join(' ');
+    }
+}
+
+/** Format etykiet osi czasu wg długości zakresu: godziny (do 3 dni), daty z rokiem (do 2 lat), miesiące */
+export type TimeAxisFormat = 'datetime' | 'date' | 'month';
+
+export function timeAxisFormat(rangeMs: number): TimeAxisFormat {
+    const day = 86_400_000;
+    return rangeMs <= 3 * day ? 'datetime' : rangeMs <= 730 * day ? 'date' : 'month';
 }

@@ -57,7 +57,8 @@ function toPanelQuery(q: ExtraQuery, refId: string): PanelQuery {
         ...(q.color ? { color: q.color } : {}),
         ...(q.dashed ? { dashed: true } : {}),
         ...(q.unit ? { unit: q.unit } : {}),
-        ...(q.hidden ? { hidden: true } : {}),
+        // zawsze jawnie: usunięcie "hidden" z blueprintu (albo false) odkrywa zapytanie w istniejącym panelu (--update)
+        hidden: Boolean(q.hidden),
     };
 }
 

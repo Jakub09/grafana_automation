@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { analysisConfigSchema } from '../../application/charting/analyses';
+import { analysisConfigSchema, queryAnalysisSchema } from '../../application/charting/analyses';
 import { validateTimeRangeSpec } from '../../domain/shared/time-range';
 import { ValidationError } from '../../shared/errors';
 
@@ -56,6 +56,39 @@ const blueprintSource = {
 const sourceCount = (c: { queries?: unknown; panel?: unknown; blueprint?: unknown }) =>
     [c.queries, c.panel, c.blueprint].filter(Boolean).length;
 
+const queryRefId = z.string().regex(/^[A-Z][A-Z0-9_]*$/, 'Wielkie litery, np. "A", "B", "C"');
+
+/**
+ * Zapytanie wykresu raportu - jak w panelu Grafany. Źródło: dokładnie jedno z pól query / expression / threshold / analysis.
+ */
+const chartQuery = z.object({
+    refId: queryRefId.optional().describe('Identyfikator (domyślnie A, B, C... wg kolejności); wyrażenia i analizy odwołują się do niego'),
+    alias: z.string().min(1).optional().describe('Nazwa serii w legendzie; może zawierać $tag_NAZWA (analizy: {series} = seria wejścia)'),
+    query: z.string().min(1).optional().describe('Zapytanie InfluxQL z makrami $timeFilter i $__interval'),
+    expression: z.string().min(1).optional()
+        .describe('Wyrażenie Math jak w Grafanie, np. "$A / $B", "($A - $B) / 1024", "$A / $B * 100"'),
+    threshold: z.object({
+        input: queryRefId.describe('Zapytanie wejściowe, np. "C"'),
+        evaluator: z.enum(['gt', 'lt', 'within_range', 'outside_range']).default('gt')
+            .describe('gt - is above, lt - is below, within_range, outside_range'),
+        value: z.number().optional().describe('Próg dla gt / lt'),
+        range: z.tuple([z.number(), z.number()]).optional().describe('Zakres [od, do] dla within_range / outside_range'),
+    }).strict().optional().describe('Wyrażenie Threshold jak w Grafanie: 1 gdy warunek spełniony, 0 gdy nie'),
+    analysis: queryAnalysisSchema.optional()
+        .describe('Analiza serii zapytania "input": trend, moving-average, forecast, threshold, threshold-crossing - '
+            + 'np. { "type": "forecast", "input": "A", "horizon": "1y" }'),
+    unit: z.string().optional().describe('Jednostka tej serii, gdy inna niż wykresu (np. "percentunit" dla $A / $B) - prawa oś Y'),
+    color: z.string().optional().describe('Kolor serii: nazwa z Grafany (red, blue, semi-dark-green...) lub #RRGGBB'),
+    dashed: z.boolean().optional().describe('Linia przerywana bez wypełnienia'),
+    hidden: z.boolean().optional().describe('Liczone, ale nierysowane (np. składnik wyrażenia albo wejście analizy)'),
+}).strict()
+    .refine(q => [q.query, q.expression, q.threshold, q.analysis].filter(Boolean).length === 1, {
+        message: 'Podaj dokładnie jedno z pól: "query", "expression", "threshold" albo "analysis"',
+    })
+    .refine(q => !q.query || q.alias !== undefined, { message: 'Zapytanie InfluxDB ("query") wymaga "alias"' })
+    .refine(q => !q.threshold || (q.threshold.evaluator === 'gt' || q.threshold.evaluator === 'lt'
+        ? q.threshold.value !== undefined : q.threshold.range !== undefined), { message: 'threshold: gt / lt wymagają "value", zakresy - "range"' });
+
 const reportChart = z.object({
     id: z.string().regex(/^[\w.-]+$/, 'Dozwolone znaki: litery, cyfry, "_", "-", "."')
         .describe('Identyfikator używany w szablonie: {{CHART:id}}, {{TABLE:id}}, {{TITLE:id}}, {{PERIOD:id}}'),
@@ -80,7 +113,8 @@ const reportChart = z.object({
     attention: attention.optional(),
     width: z.number().int().min(300).max(4000).optional(),
     height: z.number().int().min(200).max(3000).optional(),
-    queries: z.array(reportQuery).min(1).optional().describe('Własne zapytania InfluxDB'),
+    queries: z.array(chartQuery).min(1).optional()
+        .describe('Zapytania jak w panelu Grafany (refId, alias, query, unit) oraz wyrażenia (expression, threshold) i analizy (analysis)'),
     panel: z.object({
         dashboardUid: z.string().min(1),
         panelId: z.number().int().positive(),
@@ -114,6 +148,49 @@ const reportRanking = z.object({
     message: 'Ranking musi mieć dokładnie jedno z pól: "queries" albo "blueprint"',
 });
 
+const reportForecast = z.object({
+    id: z.string().regex(/^[\w.-]+$/, 'Dozwolone znaki: litery, cyfry, "_", "-", "."')
+        .describe('Identyfikator używany w szablonie: {{FORECAST:id}}'),
+    title: z.string().optional(),
+    unit: z.string().optional().describe('Jednostka Grafany, np. "decgbytes" (GB/TB/PB)'),
+    database: z.string().optional(),
+    timeRange: timeRange.default('5y').describe('Historia do analizy (domyślnie 5 lat dziennych pomiarów)'),
+    horizon: z.string().regex(/^\d+[dwMy]$/, 'Okres, np. "5y", "18M", "365d"').default('5y').describe('Horyzont prognozy'),
+    simulations: z.number().int().min(100).max(20000).default(2000).describe('Liczba ścieżek Monte Carlo na serię'),
+    seed: z.number().int().default(20261020).describe('Ziarno losowania - ten sam raport z tymi samymi danymi daje te same liczby'),
+    trendModel: z.enum(['auto', 'linear', 'theil-sen', 'loess', 'quantile']).default('auto')
+        .describe('auto - model z najmniejszym błędem backtestu (liniowy, Theil-Sen, LOESS)'),
+    loessSpan: z.number().min(0.05).max(1).default(0.3).describe('LOESS: ułamek punktów w oknie wygładzania'),
+    quantileTau: z.number().min(0.5).max(0.999).default(0.95).describe('Regresja kwantylowa: kwantyl, np. 0,95'),
+    trendFromLastChange: z.boolean().default(false)
+        .describe('Trend tylko od ostatniego wykrytego punktu zmiany tempa (np. po migracji), jeśli segment ma co najmniej rok'),
+    evt: z.object({
+        thresholdQuantile: z.number().min(0.8).max(0.995).default(0.95).describe('Próg POT jako kwantyl innowacji'),
+        runLength: z.number().int().min(1).max(30).default(3).describe('Deklasteryzacja: dni bez przekroczenia kończące zdarzenie'),
+        minSigmas: z.number().min(0).max(10).default(3)
+            .describe('Próg nie niżej niż mediana + tyle odpornych odchyleń standardowych (ponad typową zmiennością)'),
+        maxJumpFactor: z.number().min(1).max(100).default(3)
+            .describe('Skok w symulacji co najwyżej tyle razy większy od największego zaobserwowanego (ogranicza ekstrapolację ogona GPD)'),
+    }).strict().default({}),
+    backtest: z.object({
+        enabled: z.boolean().default(true),
+        origins: z.number().int().min(1).max(12).default(5).describe('Liczba okien walidacji'),
+        simulations: z.number().int().min(50).max(5000).default(300),
+    }).strict().default({}),
+    maxGapDays: z.number().int().min(0).max(60).default(7).describe('Luki do tylu dni są uzupełniane interpolacją'),
+    cache: z.boolean().default(true)
+        .describe('Historia z pamięci podręcznej: z InfluxDB pobierane są tylko ostatnie dni (REPORT_CACHE_REFRESH_DAYS), całość co REPORT_CACHE_FULL_REFRESH_DAYS'),
+    capacity: z.union([
+        z.number().positive(),
+        z.object({ query: z.string().min(1) }).strict(),
+    ]).optional().describe('Pojemność: liczba (jednostki danych) albo zapytanie (np. TOTAL.GB) z tym samym aliasem co seria'),
+    attentionProbability: z.number().min(0).max(1).optional()
+        .describe('"Wymaga uwagi", gdy prawdopodobieństwo przekroczenia pojemności w horyzoncie >= tej wartości, np. 0,1'),
+    details: z.number().int().min(0).max(100).default(3)
+        .describe('Ile serii (najbardziej zagrożonych) dostaje pełną analizę; pozostałe - tylko tabela zbiorcza'),
+    queries: z.array(reportQuery).min(1).describe('Zapytania (najlepiej max dzienne: GROUP BY time(1d)); GROUP BY tag - analiza każdej serii'),
+}).strict();
+
 export const reportFileSchema = z.object({
     $schema: z.string().optional(),
     title: z.string().min(1),
@@ -122,6 +199,8 @@ export const reportFileSchema = z.object({
     timeRange: timeRange.default('7d'),
     charts: z.array(reportChart).default([]),
     rankings: z.array(reportRanking).default([]).describe('Rankingi serii, np. najszybciej rosnące storage groupy'),
+    forecasts: z.array(reportForecast).default([])
+        .describe('Prognozy maksymalnej zajętości (trend, EVT, Monte Carlo, backtest) - {{FORECAST:id}}, {{FORECASTS}}'),
     output: z.object({
         formats: z.array(z.enum(['html', 'pdf'])).default(['html']).describe('Formaty zapisywanych plików'),
         directory: z.string().optional().describe('Katalog wyników (domyślnie REPORTS_OUTPUT_PATH/{id}); wzorzec: {id}'),
@@ -140,7 +219,9 @@ export const reportFileSchema = z.object({
         onlyIfAttention: z.boolean().default(false)
             .describe('Wyślij tylko, gdy są pozycje "wymaga uwagi" (pliki powstają zawsze)'),
     }).strict().default({}),
-}).strict().refine(r => r.charts.length + r.rankings.length > 0, { message: 'Raport musi mieć co najmniej jeden wykres albo ranking' });
+}).strict().refine(r => r.charts.length + r.rankings.length + r.forecasts.length > 0, {
+    message: 'Raport musi mieć co najmniej jeden wykres, ranking albo prognozę',
+});
 
 export type ReportFile = z.infer<typeof reportFileSchema>;
 
@@ -172,7 +253,8 @@ const panelQuery = (dashedByDefault: boolean) => z.object({
     color: z.string().optional().describe('Kolor: nazwa z Grafany (red, orange...) lub #RRGGBB'),
     dashed: z.boolean().default(dashedByDefault).describe('Linia przerywana bez wypełnienia'),
     unit: z.string().optional().describe('Jednostka tej serii, gdy inna niż panelu (np. "percentunit" dla $A / $B) - rysowana na prawej osi'),
-    hidden: z.boolean().optional().describe('Zapytanie liczone, ale nierysowane (np. składnik wyrażenia)'),
+    hidden: z.boolean().optional().describe('Ukryte (Grafana: ikona oka, "hide"): zapytanie, wyrażenie albo próg liczone, ale nierysowane - '
+        + 'np. składnik wyrażenia $A / $B. Zmianę w istniejących panelach (także odkrycie: false albo usunięcie klucza) wprowadza --update'),
 }).strict().refine(oneSource, ONE_SOURCE);
 
 const tagFilter = z.object({

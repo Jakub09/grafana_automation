@@ -64,6 +64,9 @@ Bez opcji robi to, co jest w definicji: zapisuje pliki z `output.formats` i wysy
 | `--no-email` (albo `--dry-run`) | bez wysyłki |
 | `--email` | wyślij, nawet gdy w definicji `email.enabled: false` |
 | `--recipients a@x,b@x` | inni odbiorcy niż w definicji |
+| `--jitter 30m` | losowe opóźnienie startu 0-30 min (raporty z tej samej godziny w cronie nie startują naraz); proces `report run` ma też obniżony priorytet (`REPORT_NICE`) |
+| `--no-limits` | bez ograniczeń zasobów: pełne CPU i zwykły priorytet (ignoruje `REPORT_CPU_LIMIT`, `REPORT_NICE`), zapytania do InfluxDB bez kolejki i odstępów (ignoruje `INFLUXDB_MAX_CONCURRENT_QUERIES`, `INFLUXDB_QUERY_INTERVAL_MS`); najszybciej, ale najmocniej obciąża serwer i bazę |
+| `--no-cache` | bez pamięci podręcznej historii prognoz: cała historia z InfluxDB (zapisany plik nie jest zmieniany) |
 
 Format czasu jest jak w Grafanie: `now`, `now-7d`, `now-1M/M` (poprzedni miesiąc), `now/w` (początek tygodnia),
 `2026-09-01`, `"2026-09-01 08:00"`. Data bez godziny w `--to` oznacza koniec dnia. Szczegóły: [raporty.md](raporty.md#zakresy-dat).

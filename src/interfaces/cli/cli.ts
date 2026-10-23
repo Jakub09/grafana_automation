@@ -1,16 +1,18 @@
+import os from 'node:os';
 import readline from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { createContainer, Container } from '../../bootstrap/container';
 import { parseRecipients } from '../../domain/notification/email-message';
 import { ReportFormat } from '../../domain/reporting/report-definition';
-import { TimeRangeSpec } from '../../domain/shared/time-range';
-import { describeConfig, loadConfig } from '../../infrastructure/config/app.config';
+import { parseDurationMs, TimeRangeSpec } from '../../domain/shared/time-range';
+import { AppConfig, describeConfig, loadConfig } from '../../infrastructure/config/app.config';
 import { QUEUE_STATUSES, QueueJobStatus } from '../../application/alerting/notification-queue';
 import { ProvisioningResult } from '../../application/provisioning/provisioning.service';
 import { describeAction, PlanAction } from '../../domain/provisioning/provisioning-diff';
 import { ValidationError } from '../../shared/errors';
 import { elapsedMs, logger, runOperation } from '../../shared/logger';
 import { formatDisplayDate } from '../../shared/time-format';
+import { sleep } from '../../shared/pacing';
 
 const USAGE = `Użycie: grafana-automation <grupa> <komenda> [opcje]
 
@@ -25,6 +27,12 @@ RAPORTY (konfiguracja: REPORTS_PATH/<id>/report.json + szablon HTML)
       --no-email                      bez wysyłki (alias: --dry-run)
       --email                         wyślij, nawet gdy email.enabled = false
       --recipients a@x,b@x            nadpisuje odbiorców
+      --jitter <czas>                 losowe opóźnienie startu 0..czas, np. 30m - raporty z tej samej godziny
+                                      w cronie nie startują naraz (rozłożenie obciążenia InfluxDB i CPU)
+      --no-limits                     bez ograniczeń zasobów: pełne CPU (ignoruje REPORT_CPU_LIMIT, REPORT_NICE),
+                                      zapytania do InfluxDB bez kolejki i odstępów (INFLUXDB_MAX_CONCURRENT_QUERIES,
+                                      INFLUXDB_QUERY_INTERVAL_MS) - najszybciej, ale najmocniej obciąża serwer i bazę
+      --no-cache                      bez pamięci podręcznej: cała historia prognoz z InfluxDB (plik nie jest zmieniany)
 
 SCHEMATY / PROVISIONING (konfiguracja: BLUEPRINTS_PATH/<nazwa>.json - jeden plik na schemat danych)
   provision measurements [--database <db>]          pomiary w InfluxDB
@@ -69,15 +77,46 @@ Przykład crontab (poniedziałek 7:00):
   0 7 * * 1  cd /opt/grafana-automation && node --env-file=.env dist/cli.js report run weekly-storage >> logs/cron.log 2>&1
 `;
 
+/** Zapytania naraz przy --no-limits - praktycznie bez kolejki (ChartService i tak wysyła najwyżej 8 naraz na wykres) */
+const UNLIMITED_QUERIES = 64;
+
+/** --no-limits / --no-cache: konfiguracja tej jednej komendy bez ograniczeń zasobów / bez pamięci podręcznej */
+function withoutResourceLimits(config: AppConfig, keep: { limits: boolean; cache: boolean }): AppConfig {
+    return {
+        ...config,
+        influxdb: keep.limits ? config.influxdb : { ...config.influxdb, maxConcurrentQueries: UNLIMITED_QUERIES, queryIntervalMs: 0 },
+        reports: {
+            ...config.reports,
+            ...(keep.limits ? {} : { cpuLimitPercent: 100, nice: 0 }),
+            ...(keep.cache ? {} : { cachePath: null }),
+        },
+    };
+}
+
+/** Raport z crona nie konkuruje o CPU z innymi procesami (REPORT_NICE; gnuplot dziedziczy priorytet) */
+function lowerPriority(nice: number): void {
+    if (nice <= 0) return;
+    try {
+        const current = os.getPriority();
+        if (current < nice) os.setPriority(nice);
+        logger.debug(`Priorytet procesu: nice ${os.getPriority()}`);
+    } catch (error) {
+        logger.warn(`Nie udało się obniżyć priorytetu procesu (REPORT_NICE=${nice})`, error);
+    }
+}
+
 const OPTIONS = {
     'dry-run': { type: 'boolean' },
     'no-email': { type: 'boolean' },
+    'no-limits': { type: 'boolean' },
+    'no-cache': { type: 'boolean' },
     email: { type: 'boolean' },
     format: { type: 'string' },
     output: { type: 'string' },
     from: { type: 'string' },
     to: { type: 'string' },
     recipients: { type: 'string' },
+    jitter: { type: 'string' },
     measurement: { type: 'string' },
     database: { type: 'string' },
     force: { type: 'boolean' },
@@ -129,6 +168,17 @@ async function reportCommand(c: Container, command: string | undefined, id: stri
             if (opts.to && !opts.from) return usageError('--to wymaga --from');
             const timeRange: TimeRangeSpec | undefined = opts.from ? { from: opts.from, to: opts.to } : undefined;
             const noEmail = opts['no-email'] || opts['dry-run'];
+            if (opts.jitter !== undefined) {
+                let maxMs: number;
+                try {
+                    maxMs = parseDurationMs(opts.jitter);
+                } catch {
+                    return usageError(`--jitter: niepoprawny czas "${opts.jitter}" (np. 10m, 1h)`);
+                }
+                const delay = Math.floor(Math.random() * maxMs);
+                logger.info(`Raport ${id}: opóźnienie startu ${Math.round(delay / 1000)} s (--jitter ${opts.jitter})`);
+                await sleep(delay);
+            }
 
             const result = await c.reports.run(id, {
                 email: noEmail ? false : opts.email ? true : undefined,
@@ -403,8 +453,17 @@ export async function runCli(argv: string[]): Promise<number> {
         return usageError(`Nieznana grupa komend: ${group}`);
     }
 
-    const config = loadConfig('cli');
+    const loaded = loadConfig('cli');
+    const reportRun = group === 'report' && command === 'run';
+    const config = reportRun ? withoutResourceLimits(loaded, { limits: !parsed.values['no-limits'], cache: !parsed.values['no-cache'] }) : loaded;
     logger.initialize({ path: config.logPath, ...config.logging });
+    if (reportRun) {
+        if (parsed.values['no-limits']) {
+            logger.info('Raport bez ograniczeń zasobów (--no-limits): pełne CPU, bez obniżonego priorytetu, zapytania do InfluxDB bez kolejki i odstępów');
+        }
+        if (parsed.values['no-cache']) logger.info('Raport bez pamięci podręcznej (--no-cache): cała historia prognoz z InfluxDB');
+        lowerPriority(config.reports.nice);
+    }
 
     // Cała komenda to jedna operacja w logu (pole "op") - łatwo znaleźć wszystkie jej wpisy
     return runOperation('cli', async () => {

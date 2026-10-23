@@ -33,6 +33,24 @@ export interface AppConfig {
         username: string;
         password: string;
         datasourceUid?: string;
+        /** Najwięcej zapytań naraz z tego procesu */
+        maxConcurrentQueries: number;
+        /** Najmniejszy odstęp (ms) między startami kolejnych zapytań */
+        queryIntervalMs: number;
+    };
+    reports: {
+        /** Udział CPU (% jednego rdzenia) dla obliczeń raportu; 100 = bez ograniczenia */
+        cpuLimitPercent: number;
+        /** Priorytet procesu CLI "report run" (nice 0-19; 0 = bez zmiany) */
+        nice: number;
+        /** Najwięcej raportów generowanych jednocześnie w serwerze (kolejne czekają) */
+        maxConcurrent: number;
+        /** Pamięć podręczna historii dziennej (prognozy) - plik SQLite; pusty = wyłączona */
+        cachePath: string | null;
+        /** Ile ostatnich dni historii pobierać ponownie przy każdym raporcie (dane mogą być jeszcze uzupełniane) */
+        cacheRefreshDays: number;
+        /** Co ile dni pobrać całą historię od nowa (poprawki danych, usunięte serie) */
+        cacheFullRefreshDays: number;
     };
     charts: {
         renderer: RendererType;
@@ -111,6 +129,18 @@ function nonNegativeInt(name: string, fallback: number): number {
     return value;
 }
 
+function rangeInt(name: string, min: number, max: number, fallback: number): number {
+    const raw = process.env[name];
+    if (!raw) return fallback;
+    const value = Number(raw);
+    if (!Number.isInteger(value) || value < min || value > max) {
+        throw new Error(`Config Error: ${name} musi być liczbą całkowitą ${min}-${max}. Podano: ${raw}`);
+    }
+    return value;
+}
+
+const percent = (name: string, fallback: number) => rangeInt(name, 1, 100, fallback);
+
 const DURATION_UNITS: Record<string, number> = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
 
 /** Lista czasów, np. "1m,5m,15m,1h" -> milisekundy */
@@ -165,6 +195,16 @@ export function loadConfig(profile: ConfigProfile = 'server'): AppConfig {
             username: process.env.INFLUXDB_USERNAME || 'root',
             password: process.env.INFLUXDB_PASSWORD || 'root',
             datasourceUid: process.env.INFLUXDB_DATASOURCE_UID || undefined,
+            maxConcurrentQueries: positiveInt('INFLUXDB_MAX_CONCURRENT_QUERIES', 4),
+            queryIntervalMs: nonNegativeInt('INFLUXDB_QUERY_INTERVAL_MS', 0),
+        },
+        reports: {
+            cpuLimitPercent: percent('REPORT_CPU_LIMIT', 100),
+            nice: rangeInt('REPORT_NICE', 0, 19, 10),
+            maxConcurrent: positiveInt('REPORT_MAX_CONCURRENT', 1),
+            cachePath: process.env.REPORT_CACHE_PATH === undefined ? 'data/report-cache.db' : (process.env.REPORT_CACHE_PATH || null),
+            cacheRefreshDays: positiveInt('REPORT_CACHE_REFRESH_DAYS', 7),
+            cacheFullRefreshDays: positiveInt('REPORT_CACHE_FULL_REFRESH_DAYS', 30),
         },
         charts: {
             renderer,
@@ -223,7 +263,11 @@ export function describeConfig(config: AppConfig): Record<string, unknown> {
     return {
         port: config.port,
         grafana: { url: config.grafana.url, apiVersion: config.grafana.apiVersion, namespace: config.grafana.namespace, folderUid: config.grafana.folderUid },
-        influxdb: { url: config.influxdb.url, database: config.influxdb.database, datasourceUid: config.influxdb.datasourceUid },
+        influxdb: {
+            url: config.influxdb.url, database: config.influxdb.database, datasourceUid: config.influxdb.datasourceUid,
+            maxConcurrentQueries: config.influxdb.maxConcurrentQueries, queryIntervalMs: config.influxdb.queryIntervalMs,
+        },
+        reports: config.reports,
         charts: config.charts,
         email: { transport: config.email.transport, sender: config.email.sender, smtpHost: config.email.transport === 'smtp' ? config.email.smtp.host : undefined, routingPath: config.email.routingPath },
         paths: config.paths,

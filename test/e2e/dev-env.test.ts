@@ -1,7 +1,8 @@
 /**
  * Testy end-to-end na środowisku dev (Grafana + InfluxDB + Mailpit).
  * Uruchamiane w kontenerze aplikacji (gnuplot): npm run test:e2e
- * Wymagają świeżych danych testowych (npm run env:setup) - scenariusze opisuje dev/scripts/influx-seed.ts.
+ * Każde uruchomienie zaczyna od czystego stanu: dane testowe w InfluxDB zapisywane od nowa (scenariusze:
+ * dev/scripts/influx-seed.ts), dashboardy i reguły z blueprintów dev usuwane - testy można powtarzać.
  */
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -17,6 +18,7 @@ import { AppConfig, loadConfig } from '../../src/infrastructure/config/app.confi
 import { createApp } from '../../src/interfaces/http/app';
 import { GrafanaWebhookAlert } from '../../src/interfaces/http/webhooks/grafana-webhook.mapper';
 import { logger } from '../../src/shared/logger';
+import { seedHistory } from '../../dev/scripts/influx-seed';
 
 const E2E = process.env.E2E === '1';
 const MAILPIT_URL = process.env.MAILPIT_URL ?? 'http://localhost:8025';
@@ -42,6 +44,26 @@ async function waitForMail(subjectPart: string, timeoutMs = 20_000): Promise<Mai
     throw new Error(`Brak maila z tematem zawierającym "${subjectPart}" w Mailpit`);
 }
 
+/** Blueprinty dev, które testy wdrażają w Grafanie */
+const DEV_BLUEPRINTS = ['storage-space', 'system-memory'];
+
+/**
+ * Czysty stan przed testami: dane InfluxDB od nowa (bez punktów z poprzednich seedów i trybu --follow,
+ * scenariusze "brak danych od N dni" liczone od teraz) i usunięcie wszystkiego, co wygenerowały blueprinty dev.
+ */
+async function resetDevEnvironment(config: AppConfig, c: Container): Promise<void> {
+    const db = config.influxdb.database;
+    // Bez DROP DATABASE: InfluxDB 1.8 kończy je asynchronicznie i potrafi usunąć bazę utworzoną zaraz po nim
+    // ("database not found" w trakcie seedowania). CREATE DATABASE nic nie robi, gdy baza istnieje; DROP SERIES czyści dane.
+    for (const q of [`CREATE DATABASE "${db}"`, 'DROP SERIES FROM /.*/']) {
+        const res = await fetch(`${config.influxdb.url}/query`, { method: 'POST', body: new URLSearchParams({ db, q }) });
+        const body = await res.text();
+        if (!res.ok || body.includes('"error"')) throw new Error(`InfluxDB: ${q} - HTTP ${res.status} ${body}`);
+    }
+    await seedHistory(config.influxdb.url, db);
+    for (const name of DEV_BLUEPRINTS) await c.provisioning.remove(name);
+}
+
 const summary = (results: Awaited<ReturnType<Container['provisioning']['apply']>>) =>
     Object.fromEntries(results.map(r => [r.title.split(' ')[0], [r.status, r.panelsAdded, r.alertRulesCreated, r.alertRulesPaused, r.alertRulesResumed]]));
 
@@ -57,6 +79,7 @@ describe('E2E: środowisko dev', { skip: !E2E && 'uruchom przez: npm run test:e2
         c = await createContainer(config);
         server = createApp(c).listen(0);
         api = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+        await resetDevEnvironment(config, c);
         await fetch(`${MAILPIT_URL}/api/v1/messages`, { method: 'DELETE' });
     });
 
@@ -428,5 +451,45 @@ describe('E2E: środowisko dev', { skip: !E2E && 'uruchom przez: npm run test:e2
         assert.ok((await c.provisioning.plan('storage-space', { update: true })).every(r => r.actions.length === 0));
         const left = (await groups()).filter(g => g.name.startsWith('storage-dev-'));
         assert.deepEqual(left.map(g => g.name), [], 'puste grupy usunięte przez Grafanę');
+    });
+
+    test('raport z prognozą 5 lat na prawdziwych danych dziennych: trend, punkt zmiany, EVT, Monte Carlo, backtest, PDF i e-mail', async () => {
+        assert.deepEqual((await c.reports.validate('forecast-dev')).errors, []);
+        const started = Date.now();
+        const result = await c.reports.run('forecast-dev');
+        const [forecastResult] = result.forecasts;
+        const byLabel = Object.fromEntries(forecastResult.series.map(s => [s.label, s]));
+        assert.deepEqual(forecastResult.series.map(s => s.label), ['LPAR1 / SG2', 'LPAR1 / SG1', 'LPAR2 / SG1'], 'kolejność wg ryzyka');
+        assert.ok(byLabel['LPAR1 / SG2'].capacityProbability! > 0.9, 'SG2 zabraknie miejsca');
+        assert.ok(Math.abs(byLabel['LPAR1 / SG2'].slopePerDay! - 6) < 1, `tempo po zmianie: ${byLabel['LPAR1 / SG2'].slopePerDay}`);
+        assert.ok(byLabel['LPAR2 / SG1'].capacityProbability! < 0.05);
+        assert.deepEqual(result.attention.map(a => a.series), ['LPAR1 / SG2']);
+        assert.ok(Date.now() - started < 60_000, 'czas analizy');
+
+        const pdf = await fs.readFile(result.files.pdf!);
+        assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+        const mail = await waitForMail('[PROGNOZA] DEV: prognoza zajętości na 5 lat');
+        assert.equal(mail.Inline.length, 3, 'wykres dla każdej z 3 serii');
+        assert.match(mail.HTML, /Z prawdopodobieństwem 95% największa zajętość w ciągu 5 lat nie przekroczy/);
+        assert.match(mail.HTML, /Zmiana tempa wzrostu: /);
+        assert.ok(mail.Attachments.some(a => a.ContentType === 'application/pdf'));
+    });
+
+    test('raport z zapytaniami jak w Grafanie: Math, Threshold, średnia, trend i prognoza jako zapytania; gnuplot i PDF', async () => {
+        assert.deepEqual((await c.reports.validate('expressions-dev')).errors, []);
+        const result = await c.reports.run('expressions-dev');
+        assert.deepEqual(result.charts.map(ch => ch.error ?? 'ok'), ['ok', 'ok']);
+        const svg = await fs.readFile(result.charts[0].filePath!, 'utf-8');
+        for (const label of ['USED.GB', 'TOTAL.GB', 'Średnia 30 dni', 'Trend', 'Prognoza P50', 'Prognoza P95']) {
+            assert.ok(svg.includes(label), `brak serii na wykresie: ${label}`);
+        }
+        assert.ok(!svg.includes('Zajętość'), 'ukryte wyrażenie C nie jest rysowane');
+        const pct = await fs.readFile(result.charts[1].filePath!, 'utf-8');
+        assert.ok(pct.includes('Zajętość') && pct.includes('Powyżej 70%') && pct.includes('[%]'));
+        const html = await fs.readFile(result.files.html!, 'utf-8');
+        assert.match(html, /USED\.GB: maksimum w 1y - P50 [\d,]+ TB, P95 [\d,]+ TB; P\(przekroczenia 14,65 TB\) = [\d,]+%/);
+        assert.match(html, /USED\.GB: trend \+[\d,]+ GB\/dobę, osiągnie 14,65 TB ok\. \d{2}\.\d{2}\.\d{4}/);
+        const pdf = await fs.readFile(result.files.pdf!);
+        assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
     });
 });

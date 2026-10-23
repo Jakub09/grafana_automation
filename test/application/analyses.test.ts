@@ -118,13 +118,13 @@ test('Wykres z analizami: ukryta seria źródłowa zostaje w statystykach, gnupl
     assert.equal(chart.xRange!.to, NOW.getTime() + 5 * DAY);
     assert.ok(rendered.notes[0].startsWith('SG1: trend +'));
 
-    assert.match(script, /with lines lw 2 dt 2 lc rgb "#3f693a" title "SG1 – trend"/);
+    assert.match(script, /with lines lw 2 dt 2 lc rgb "#3f693a" title 'SG1 – trend'/);
 
     // znaczniki: pionowa linia przerywana i etykieta w gnuplocie
     const chartWithMarker = rendered.chart;
     chartWithMarker.addMarker(NOW.getTime() - DAY, 'SG1: przekroczenie', 'red');
     await renderer.render(chartWithMarker, '/tmp/x.svg');
     assert.match(script, /set arrow 1 from "[\d-]+ [\d:]+", graph 0 to "[\d-]+ [\d:]+", graph 1 nohead front dt 2 lw 1.5 lc rgb "#F2495C"/);
-    assert.match(script, /set label 1 "SG1: przekroczenie" at "[\d-]+ [\d:]+", graph 0.96 right/);
+    assert.match(script, /set label 1 'SG1: przekroczenie' at "[\d-]+ [\d:]+", graph 0.96 right/);
     assert.equal((script.match(/filledcurves/g) ?? []).length, 1); // tylko średnia (zastępuje surową serię) ma wypełnienie
 });

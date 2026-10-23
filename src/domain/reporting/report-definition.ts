@@ -2,12 +2,28 @@ import { ValidationError } from '../../shared/errors';
 import { formatFileStamp, formatIsoDay } from '../../shared/time-format';
 import { TimeRange, TimeRangeSpec, validateTimeRangeSpec } from '../shared/time-range';
 import { AttentionRules } from './attention';
+import { MathExpression, ThresholdCondition } from '../metrics/expression';
 import { RankingMetric } from './ranking';
 
+/**
+ * Zapytanie wykresu - jak w panelu Grafany: refId, alias, zapytanie, jednostka; zamiast zapytania InfluxDB
+ * może to być wyrażenie liczone z innych zapytań (math, threshold) albo analiza serii (trend, prognoza...).
+ */
 export interface ReportQuery {
-    alias: string;
-    query: string; // InfluxQL z makrami $timeFilter / $__interval
+    /** Identyfikator - wyrażenia i analizy odwołują się do niego ($A, "input": "A") */
+    refId?: string;
+    alias?: string;
+    /** InfluxQL z makrami $timeFilter / $__interval; math - wyrażenie "$A / $B"; threshold / analysis - refId wejścia */
+    query: string;
+    type?: 'math' | 'threshold' | 'analysis';
+    condition?: ThresholdCondition;
+    /** Analiza (wtyczka): { type: "trend" | "moving-average" | "forecast" | ..., ...opcje } */
+    analysis?: { type: string; [option: string]: unknown };
+    /** Jednostka serii, gdy inna niż wykresu - prawa oś Y */
+    unit?: string;
     color?: string;
+    dashed?: boolean;
+    hidden?: boolean;
 }
 
 /**
@@ -55,6 +71,39 @@ export interface ReportChartDefinition {
     compare?: ReportComparison;
     attention?: AttentionRules;
     source: ReportChartSource;
+}
+
+/**
+ * Prognoza maksymalnej zajętości (np. na 5 lat) z historii pomiarów dziennych: {{FORECAST:id}}.
+ * Zapytanie może zwracać wiele serii (GROUP BY tag) - każda jest analizowana osobno.
+ */
+export interface ReportForecastDefinition {
+    id: string;
+    title?: string;
+    unit?: string;
+    database?: string;
+    /** Historia (domyślnie 5 lat) */
+    timeRange: TimeRangeSpec;
+    /** Horyzont prognozy, np. "5y", "18M" */
+    horizon: string;
+    simulations: number;
+    seed: number;
+    trendModel: 'auto' | 'linear' | 'theil-sen' | 'loess' | 'quantile';
+    loessSpan: number;
+    quantileTau: number;
+    trendFromLastChange: boolean;
+    evt: { thresholdQuantile: number; runLength: number; minSigmas: number; maxJumpFactor: number };
+    backtest: { enabled: boolean; origins: number; simulations: number };
+    maxGapDays: number;
+    /** Historia z pamięci podręcznej - z InfluxDB pobierane są tylko ostatnie dni (REPORT_CACHE_PATH) */
+    cache: boolean;
+    /** Pojemność: liczba albo zapytanie (z tym samym aliasem - dopasowanie do serii) */
+    capacity?: number | { query: string };
+    /** "Wymaga uwagi", gdy P(przekroczenia pojemności w horyzoncie) >= probability */
+    attentionProbability?: number;
+    /** Ile serii (najbardziej zagrożonych) ma pełną analizę; pozostałe - tylko w tabeli zbiorczej */
+    details: number;
+    queries: ReportQuery[];
 }
 
 /** Ranking serii, np. najszybciej rosnące storage groupy: {{RANKING:id}} */
@@ -105,6 +154,7 @@ export interface ReportDefinitionProps {
     timeRange: TimeRangeSpec;
     charts: ReportChartDefinition[];
     rankings: ReportRankingDefinition[];
+    forecasts: ReportForecastDefinition[];
     output: ReportOutput;
     email: ReportEmail;
 }
@@ -116,7 +166,7 @@ export class ReportDefinition {
         const fail = (message: string) => { throw new ValidationError(`Raport ${props.id}: ${message}`); };
         if (!ID.test(props.id)) throw new ValidationError(`Niepoprawny identyfikator raportu: ${props.id}`);
         if (!props.title?.trim()) fail('brak tytułu');
-        if (props.charts.length + props.rankings.length === 0) fail('nie definiuje żadnego wykresu ani rankingu');
+        if (props.charts.length + props.rankings.length + props.forecasts.length === 0) fail('nie definiuje żadnego wykresu, rankingu ani prognozy');
         try {
             validateTimeRangeSpec(props.timeRange);
         } catch (error) {
@@ -124,8 +174,8 @@ export class ReportDefinition {
         }
 
         const ids = new Set<string>();
-        for (const item of [...props.charts, ...props.rankings]) {
-            const kind = 'metric' in item ? 'rankingu' : 'wykresu';
+        for (const item of [...props.charts, ...props.rankings, ...props.forecasts.map(f => ({ ...f, source: { type: 'queries' as const, queries: f.queries } }))]) {
+            const kind = 'horizon' in item ? 'prognozy' : 'metric' in item ? 'rankingu' : 'wykresu';
             if (!ID.test(item.id)) fail(`niepoprawne id ${kind} "${item.id}"`);
             if (ids.has(item.id)) fail(`zduplikowane id "${item.id}" (wykresy i rankingi mają wspólną przestrzeń nazw)`);
             ids.add(item.id);
@@ -137,6 +187,9 @@ export class ReportDefinition {
                     fail(`"${item.id}", timeRange - ${(error as Error).message}`);
                 }
             }
+        }
+        for (const chart of props.charts) {
+            if (chart.source.type === 'queries') checkQueryReferences(chart.id, chart.source.queries, fail);
         }
         for (const chart of props.charts) {
             if (!chart.compare) continue;
@@ -159,6 +212,12 @@ export class ReportDefinition {
         return this.props.charts.some(c => c.id === id);
     }
 
+    public get forecasts(): readonly ReportForecastDefinition[] { return this.props.forecasts; }
+
+    public hasForecast(id: string): boolean {
+        return this.props.forecasts.some(f => f.id === id);
+    }
+
     public hasRanking(id: string): boolean {
         return this.props.rankings.some(r => r.id === id);
     }
@@ -179,4 +238,36 @@ export class ReportDefinition {
             .replace(/{datetime}/g, formatFileStamp(generatedAt))
             .replace(/[^\w.-]+/g, '_');
     }
+}
+
+/** refId unikalne; wyrażenia i analizy wskazują istniejące zapytania */
+function checkQueryReferences(chartId: string, queries: readonly ReportQuery[], fail: (message: string) => never): void {
+    const refs = new Set<string>();
+    for (const q of queries) {
+        if (!q.refId) continue;
+        if (refs.has(q.refId)) fail(`wykres "${chartId}": zduplikowany refId ${q.refId}`);
+        refs.add(q.refId);
+    }
+    const analyses = new Set(queries.filter(q => q.type === 'analysis' && q.refId).map(q => q.refId!));
+    const inputsOf = (q: ReportQuery) => (q.type === 'math' ? new MathExpression(q.query).refs : q.type ? [q.query] : []);
+    for (const q of queries) {
+        const name = q.refId ?? q.alias ?? 'zapytanie';
+        for (const ref of inputsOf(q)) {
+            if (!refs.has(ref) || ref === q.refId) fail(`wykres "${chartId}": ${name} odwołuje się do nieistniejącego zapytania ${ref}`);
+            // wynik analizy (linie trendu, prognozy) nie jest serią danych - nie może być wejściem
+            if (analyses.has(ref)) fail(`wykres "${chartId}": ${name} odwołuje się do analizy ${ref} - wejściem może być zapytanie albo wyrażenie`);
+        }
+    }
+    // cykle między wyrażeniami (C = $D, D = $C)
+    const byRef = new Map(queries.filter(q => q.refId).map(q => [q.refId!, q]));
+    const state = new Map<string, 'visiting' | 'done'>();
+    const visit = (ref: string, path: string[]): void => {
+        if (state.get(ref) === 'done') return;
+        if (state.get(ref) === 'visiting') fail(`wykres "${chartId}": odwołanie cykliczne ${[...path, ref].join(' -> ')}`);
+        state.set(ref, 'visiting');
+        const q = byRef.get(ref);
+        if (q) for (const input of inputsOf(q)) visit(input, [...path, ref]);
+        state.set(ref, 'done');
+    };
+    for (const ref of byRef.keys()) visit(ref, []);
 }

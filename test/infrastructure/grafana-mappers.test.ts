@@ -246,3 +246,18 @@ test('Mapper dashboardu: "Min interval" panelu i wyłączone odświeżanie dashb
     const back = mapper.toDomain(resource);
     assert.deepEqual([back.refresh, back.timeFrom, back.panels[0].minInterval], ['', 'now-30d', '1d']);
 });
+
+test('Mapper dashboardu: "hidden" dla zapytania, wyrażenia Math i progu -> "hide": true w Grafanie, round-trip', () => {
+    const mapper = new GrafanaDashboardMapper('v1beta1');
+    const dashboard = Dashboard.create({ title: 'D', folderUid: 'f' });
+    dashboard.addPanel({ title: 'P', queries: [
+        { refId: 'A', query: 'SELECT used', alias: 'USED.GB', hidden: true },
+        { refId: 'B', query: 'SELECT per', alias: 'USED.PER', hidden: false },
+        { refId: 'C', query: '$A * 2', type: 'math', alias: 'x2', hidden: true },
+        { refId: 'D', query: 'B', type: 'threshold', condition: { evaluator: 'gt', params: [90] }, alias: 'Powyżej 90%', hidden: true },
+    ] });
+    const resource = mapper.toResource(dashboard);
+    const targets = (resource.spec.panels as { targets: Record<string, unknown>[] }[])[0].targets;
+    assert.deepEqual(targets.map(t => [t.refId, t.hide ?? false]), [['A', true], ['B', false], ['C', true], ['D', true]]);
+    assert.deepEqual(mapper.toDomain(resource).panels[0].queries.map(q => [q.refId, q.hidden ?? false]), [['A', true], ['B', false], ['C', true], ['D', true]]);
+});

@@ -22,6 +22,11 @@ async function main(): Promise<void> {
     const server = app.listen(config.port, () => {
         logger.info(`Aplikacja uruchomiona na porcie ${config.port} (renderer wykresów: ${config.charts.renderer}).`);
     });
+    // np. port zajęty (EADDRINUSE) - do logu, zamiast awarii bez wpisu
+    server.on('error', error => {
+        logger.error(`Serwer HTTP: ${(error as NodeJS.ErrnoException).code ?? ''} ${error.message}`, error);
+        process.exit(1);
+    });
 
     // 3. Worker kolejki powiadomień: dokończenie zadań sprzed restartu, ponowienia po błędach
     container.alertDelivery.start();

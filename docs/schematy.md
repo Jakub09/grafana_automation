@@ -231,7 +231,7 @@ Każde zapytanie ma `refId` i albo `query` (InfluxQL), albo `expression`, czyli 
 | `query` / `expression` / `threshold` | InfluxQL (znaczniki jak w `queries`) **albo** wyrażenie *Math*: `+ - * /`, nawiasy, liczby, np. `$A / $B`, `($A - $B) / 1024`, `$A / $B * 100` **albo** wyrażenie *Threshold* (niżej) |
 | `alias` | nazwa serii w legendzie (dla wyrażenia to *display name* w Grafanie) |
 | `unit` | jednostka serii, gdy inna niż panelu: seria idzie na **prawą oś Y** (np. `percentunit` = ułamek 0–1 pokazany jako %) |
-| `hidden` | zapytanie liczone, ale nierysowane, np. składniki wyrażenia |
+| `hidden` | ukryte (w Grafanie ikona oka, `hide`): liczone, ale nierysowane. Działa dla zapytania (`query`), wyrażenia (`expression`) i progu (`threshold`), np. ukryte składniki `$A` i `$B` przy widocznym `$A / $B`. Wyrażenia mogą korzystać z ukrytych zapytań. Zmianę w istniejących panelach, także odkrycie (`false` albo usunięcie klucza), wprowadza `provision apply --update` |
 | `color`, `dashed` | kolor i linia przerywana |
 
 **Wyrażenie Threshold** odpowiada w Grafanie *Expression → Threshold* („Input B is above 90”). Dla każdego punktu

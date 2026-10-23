@@ -53,3 +53,16 @@ test('Okres porównawczy: poprzedni tej samej długości albo przesunięcie kale
     assert.deepEqual([august.from, august.to], [new Date(2026, 7, 1), new Date(2026, 7, 31, 23, 59, 59, 999)]);
     assert.throws(() => september.shiftedBack('wczoraj'), ValidationError);
 });
+
+test('Miesiące z przycięciem dnia jak w Grafanie: now-1M/M 31 marca to luty, nie marzec', () => {
+    const local = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h);
+    const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    for (const day of [28, 29, 30, 31]) {
+        const range = TimeRange.fromSpec({ from: 'now-1M/M', to: 'now-1M/M' }, local(2026, 3, day));
+        assert.deepEqual([fmt(range.from), fmt(range.to)], ['2026-02-01', '2026-02-28'], `uruchomienie ${day}.03`);
+    }
+    assert.equal(fmt(parseTimeExpression('now-1M', local(2026, 3, 31))), '2026-02-28');
+    assert.equal(fmt(parseTimeExpression('now-1y', local(2028, 2, 29))), '2027-02-28');
+    assert.equal(fmt(parseTimeExpression('now+1M', local(2026, 1, 31))), '2026-02-28');
+    assert.equal(fmt(TimeRange.fromSpec('1M', local(2026, 5, 31)).from), '2026-04-30');
+});

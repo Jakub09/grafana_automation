@@ -56,6 +56,15 @@ test('Własne szablony zapytań: {where} z bezpiecznie escapowanymi wartościami
         'SELECT mean("USED") / mean("TOTAL") * 100 FROM "M" WHERE "HOST" = \'srv1\' AND $timeFilter GROUP BY time(10m) fill(none)');
 });
 
+test('Własne szablony zapytań: {panel} i {dashboard} escapowane - apostrof w wartości tagu nie psuje zapytania (bez wstrzyknięcia)', () => {
+    const blueprint = new Blueprint({
+        ...base,
+        queries: { panel: `SELECT last("VAL") FROM "{measurement}" WHERE "LPAR" = '{dashboard}' AND "SGN" = '{panel}' AND $timeFilter` },
+    });
+    assert.equal(blueprint.panelQuery('LP"1', "x' OR 1=1; DROP MEASUREMENT \"M\"; --"),
+        `SELECT last("VAL") FROM "M" WHERE "LPAR" = 'LP\\"1' AND "SGN" = 'x\\' OR 1=1; DROP MEASUREMENT \\"M\\"; --' AND $timeFilter`);
+});
+
 test('Filtry include/exclude ze wzorcami', () => {
     const blueprint = new Blueprint({ ...base, filters: { LPAR: { include: ['PROD*', 'LPAR1'] }, SGN: { exclude: ['*_OLD'] } } });
     assert.equal(blueprint.accepts({ LPAR: 'PROD7', SGN: 'SG1' }), true);

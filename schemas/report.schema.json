@@ -269,6 +269,86 @@
                   ],
                   "additionalProperties": false,
                   "description": "Pionowa linia w chwili przekroczenia progu przez serie, które są teraz poza progiem"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "forecast"
+                    },
+                    "series": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Etykiety serii, do których zastosować analizę (wzorce z *, np. \"SG*\"); domyślnie wszystkie"
+                    },
+                    "color": {
+                      "type": "string",
+                      "description": "Kolor serii wynikowych (nazwa z Grafany lub #RRGGBB); domyślnie wg serii źródłowej"
+                    },
+                    "label": {
+                      "type": "string",
+                      "description": "Wzorzec etykiety serii wynikowej; {series} = etykieta serii źródłowej"
+                    },
+                    "horizon": {
+                      "type": "string",
+                      "pattern": "^\\d+[dwMy]$",
+                      "default": "1y",
+                      "description": "Horyzont prognozy"
+                    },
+                    "quantiles": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "p05",
+                          "p50",
+                          "p95",
+                          "p99"
+                        ]
+                      },
+                      "minItems": 1,
+                      "default": [
+                        "p50",
+                        "p95"
+                      ],
+                      "description": "Linie kwantyli: p05, p50 (mediana), p95, p99"
+                    },
+                    "simulations": {
+                      "type": "integer",
+                      "minimum": 100,
+                      "maximum": 10000,
+                      "default": 1000,
+                      "description": "Liczba scenariuszy Monte Carlo"
+                    },
+                    "trendModel": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "linear",
+                        "theil-sen",
+                        "loess",
+                        "quantile"
+                      ],
+                      "default": "theil-sen",
+                      "description": "Model trendu (auto - wybór backtestem, wolniej)"
+                    },
+                    "capacity": {
+                      "type": "number",
+                      "description": "Pojemność (jednostki danych) - notatka z prawdopodobieństwem przekroczenia"
+                    },
+                    "seed": {
+                      "type": "integer",
+                      "default": 20261020
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Prognoza: linie kwantyli przyszłych wartości (Monte Carlo z trendem, skokami EVT i zmianami tempa)"
                 }
               ]
             },
@@ -370,29 +450,370 @@
             "items": {
               "type": "object",
               "properties": {
+                "refId": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9_]*$",
+                  "description": "Identyfikator (domyślnie A, B, C... wg kolejności); wyrażenia i analizy odwołują się do niego"
+                },
                 "alias": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "Nazwa serii w legendzie; może zawierać $tag_NAZWA"
+                  "description": "Nazwa serii w legendzie; może zawierać $tag_NAZWA (analizy: {series} = seria wejścia)"
                 },
                 "query": {
                   "type": "string",
                   "minLength": 1,
                   "description": "Zapytanie InfluxQL z makrami $timeFilter i $__interval"
                 },
+                "expression": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Wyrażenie Math jak w Grafanie, np. \"$A / $B\", \"($A - $B) / 1024\", \"$A / $B * 100\""
+                },
+                "threshold": {
+                  "type": "object",
+                  "properties": {
+                    "input": {
+                      "type": "string",
+                      "pattern": "^[A-Z][A-Z0-9_]*$",
+                      "description": "Zapytanie wejściowe, np. \"C\""
+                    },
+                    "evaluator": {
+                      "type": "string",
+                      "enum": [
+                        "gt",
+                        "lt",
+                        "within_range",
+                        "outside_range"
+                      ],
+                      "default": "gt",
+                      "description": "gt - is above, lt - is below, within_range, outside_range"
+                    },
+                    "value": {
+                      "type": "number",
+                      "description": "Próg dla gt / lt"
+                    },
+                    "range": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "description": "Zakres [od, do] dla within_range / outside_range"
+                    }
+                  },
+                  "required": [
+                    "input"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Wyrażenie Threshold jak w Grafanie: 1 gdy warunek spełniony, 0 gdy nie"
+                },
+                "analysis": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "trend"
+                        },
+                        "input": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9_]*$",
+                          "description": "Zapytanie wejściowe (refId), np. \"A\""
+                        },
+                        "series": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Etykiety serii, do których zastosować analizę (wzorce z *, np. \"SG*\"); domyślnie wszystkie"
+                        },
+                        "color": {
+                          "type": "string",
+                          "description": "Kolor serii wynikowych (nazwa z Grafany lub #RRGGBB); domyślnie wg serii źródłowej"
+                        },
+                        "label": {
+                          "type": "string",
+                          "description": "Wzorzec etykiety serii wynikowej; {series} = etykieta serii źródłowej"
+                        },
+                        "forecast": {
+                          "type": "string",
+                          "pattern": "^\\d+[smhdwMy]$",
+                          "description": "Przedłużenie trendu w przyszłość, np. \"30d\" - oś czasu wykresu zostaje poszerzona"
+                        },
+                        "threshold": {
+                          "type": "number",
+                          "description": "Próg w jednostkach danych (np. GB): notatka z datą jego osiągnięcia wg trendu"
+                        },
+                        "showRate": {
+                          "type": "boolean",
+                          "default": true,
+                          "description": "Notatka z tempem zmian na dobę, np. \"+12,4 GB/dobę\""
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "input"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Linia trendu (regresja liniowa), opcjonalnie z prognozą i datą osiągnięcia progu"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "moving-average"
+                        },
+                        "input": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9_]*$",
+                          "description": "Zapytanie wejściowe (refId), np. \"A\""
+                        },
+                        "series": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Etykiety serii, do których zastosować analizę (wzorce z *, np. \"SG*\"); domyślnie wszystkie"
+                        },
+                        "color": {
+                          "type": "string",
+                          "description": "Kolor serii wynikowych (nazwa z Grafany lub #RRGGBB); domyślnie wg serii źródłowej"
+                        },
+                        "label": {
+                          "type": "string",
+                          "description": "Wzorzec etykiety serii wynikowej; {series} = etykieta serii źródłowej"
+                        },
+                        "window": {
+                          "type": "string",
+                          "pattern": "^\\d+[smhdw]$",
+                          "description": "Szerokość okna, np. \"24h\" - średnia z ostatnich 24 godzin w każdym punkcie"
+                        },
+                        "hideSource": {
+                          "type": "boolean",
+                          "default": false,
+                          "description": "Ukryj surową serię i pokaż tylko średnią (statystyki w tabeli liczone z surowych danych)"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "input",
+                        "window"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Średnia krocząca w oknie czasowym (wygładzenie wahań)"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "threshold"
+                        },
+                        "input": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9_]*$",
+                          "description": "Zapytanie wejściowe (refId), np. \"A\""
+                        },
+                        "series": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Etykiety serii, do których zastosować analizę (wzorce z *, np. \"SG*\"); domyślnie wszystkie"
+                        },
+                        "color": {
+                          "type": "string",
+                          "description": "Kolor serii wynikowych (nazwa z Grafany lub #RRGGBB); domyślnie wg serii źródłowej"
+                        },
+                        "label": {
+                          "type": "string",
+                          "description": "Wzorzec etykiety serii wynikowej; {series} = etykieta serii źródłowej"
+                        },
+                        "value": {
+                          "type": "number",
+                          "description": "Wartość progu w jednostkach danych (np. GB)"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "input",
+                        "value"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Pozioma linia progu, np. limitu pojemności"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "threshold-crossing"
+                        },
+                        "input": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9_]*$",
+                          "description": "Zapytanie wejściowe (refId), np. \"A\""
+                        },
+                        "series": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Etykiety serii, do których zastosować analizę (wzorce z *, np. \"SG*\"); domyślnie wszystkie"
+                        },
+                        "color": {
+                          "type": "string",
+                          "description": "Kolor serii wynikowych (nazwa z Grafany lub #RRGGBB); domyślnie wg serii źródłowej"
+                        },
+                        "label": {
+                          "type": "string",
+                          "description": "Wzorzec etykiety serii wynikowej; {series} = etykieta serii źródłowej"
+                        },
+                        "value": {
+                          "type": "number",
+                          "description": "Próg w jednostkach danych (np. GB)"
+                        },
+                        "evaluator": {
+                          "type": "string",
+                          "enum": [
+                            "gt",
+                            "lt"
+                          ],
+                          "default": "gt",
+                          "description": "gt: przekroczenie w górę, lt: spadek poniżej progu"
+                        },
+                        "fallbackTime": {
+                          "type": "number",
+                          "description": "Chwila (ms) używana, gdy seria jest poza progiem przez cały widoczny okres (np. start alertu)"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "input",
+                        "value"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Pionowa linia w chwili przekroczenia progu przez serie, które są teraz poza progiem"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "forecast"
+                        },
+                        "input": {
+                          "type": "string",
+                          "pattern": "^[A-Z][A-Z0-9_]*$",
+                          "description": "Zapytanie wejściowe (refId), np. \"A\""
+                        },
+                        "series": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Etykiety serii, do których zastosować analizę (wzorce z *, np. \"SG*\"); domyślnie wszystkie"
+                        },
+                        "color": {
+                          "type": "string",
+                          "description": "Kolor serii wynikowych (nazwa z Grafany lub #RRGGBB); domyślnie wg serii źródłowej"
+                        },
+                        "label": {
+                          "type": "string",
+                          "description": "Wzorzec etykiety serii wynikowej; {series} = etykieta serii źródłowej"
+                        },
+                        "horizon": {
+                          "type": "string",
+                          "pattern": "^\\d+[dwMy]$",
+                          "default": "1y",
+                          "description": "Horyzont prognozy"
+                        },
+                        "quantiles": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "p05",
+                              "p50",
+                              "p95",
+                              "p99"
+                            ]
+                          },
+                          "minItems": 1,
+                          "default": [
+                            "p50",
+                            "p95"
+                          ],
+                          "description": "Linie kwantyli: p05, p50 (mediana), p95, p99"
+                        },
+                        "simulations": {
+                          "type": "integer",
+                          "minimum": 100,
+                          "maximum": 10000,
+                          "default": 1000,
+                          "description": "Liczba scenariuszy Monte Carlo"
+                        },
+                        "trendModel": {
+                          "type": "string",
+                          "enum": [
+                            "auto",
+                            "linear",
+                            "theil-sen",
+                            "loess",
+                            "quantile"
+                          ],
+                          "default": "theil-sen",
+                          "description": "Model trendu (auto - wybór backtestem, wolniej)"
+                        },
+                        "capacity": {
+                          "type": "number",
+                          "description": "Pojemność (jednostki danych) - notatka z prawdopodobieństwem przekroczenia"
+                        },
+                        "seed": {
+                          "type": "integer",
+                          "default": 20261020
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "input"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Prognoza: linie kwantyli przyszłych wartości (Monte Carlo z trendem, skokami EVT i zmianami tempa)"
+                    }
+                  ],
+                  "description": "Analiza serii zapytania \"input\": trend, moving-average, forecast, threshold, threshold-crossing - np. { \"type\": \"forecast\", \"input\": \"A\", \"horizon\": \"1y\" }"
+                },
+                "unit": {
+                  "type": "string",
+                  "description": "Jednostka tej serii, gdy inna niż wykresu (np. \"percentunit\" dla $A / $B) - prawa oś Y"
+                },
                 "color": {
                   "type": "string",
                   "description": "Kolor serii: nazwa z Grafany (red, blue, semi-dark-green...) lub #RRGGBB"
+                },
+                "dashed": {
+                  "type": "boolean",
+                  "description": "Linia przerywana bez wypełnienia"
+                },
+                "hidden": {
+                  "type": "boolean",
+                  "description": "Liczone, ale nierysowane (np. składnik wyrażenia albo wejście analizy)"
                 }
               },
-              "required": [
-                "alias",
-                "query"
-              ],
               "additionalProperties": false
             },
             "minItems": 1,
-            "description": "Własne zapytania InfluxDB"
+            "description": "Zapytania jak w panelu Grafany (refId, alias, query, unit) oraz wyrażenia (expression, threshold) i analizy (analysis)"
           },
           "panel": {
             "type": "object",
@@ -636,6 +1057,248 @@
       },
       "default": [],
       "description": "Rankingi serii, np. najszybciej rosnące storage groupy"
+    },
+    "forecasts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[\\w.-]+$",
+            "description": "Identyfikator używany w szablonie: {{FORECAST:id}}"
+          },
+          "title": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string",
+            "description": "Jednostka Grafany, np. \"decgbytes\" (GB/TB/PB)"
+          },
+          "database": {
+            "type": "string"
+          },
+          "timeRange": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d+[smhdwMy]$",
+                "description": "Ostatni okres: \"24h\", \"7d\", \"1M\" (M - miesiąc, y - rok)"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "description": "Początek: \"now-7d\", \"now-1M/M\" (początek poprzedniego miesiąca), \"now/w\", \"2026-09-01\""
+                  },
+                  "to": {
+                    "type": "string",
+                    "description": "Koniec (domyślnie \"now\"): \"now\", \"now-1M/M\" (koniec poprzedniego miesiąca), \"2026-09-30\" (do końca dnia)"
+                  }
+                },
+                "required": [
+                  "from"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "Historia do analizy (domyślnie 5 lat dziennych pomiarów)",
+            "default": "5y"
+          },
+          "horizon": {
+            "type": "string",
+            "pattern": "^\\d+[dwMy]$",
+            "default": "5y",
+            "description": "Horyzont prognozy"
+          },
+          "simulations": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 20000,
+            "default": 2000,
+            "description": "Liczba ścieżek Monte Carlo na serię"
+          },
+          "seed": {
+            "type": "integer",
+            "default": 20261020,
+            "description": "Ziarno losowania - ten sam raport z tymi samymi danymi daje te same liczby"
+          },
+          "trendModel": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "linear",
+              "theil-sen",
+              "loess",
+              "quantile"
+            ],
+            "default": "auto",
+            "description": "auto - model z najmniejszym błędem backtestu (liniowy, Theil-Sen, LOESS)"
+          },
+          "loessSpan": {
+            "type": "number",
+            "minimum": 0.05,
+            "maximum": 1,
+            "default": 0.3,
+            "description": "LOESS: ułamek punktów w oknie wygładzania"
+          },
+          "quantileTau": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 0.999,
+            "default": 0.95,
+            "description": "Regresja kwantylowa: kwantyl, np. 0,95"
+          },
+          "trendFromLastChange": {
+            "type": "boolean",
+            "default": false,
+            "description": "Trend tylko od ostatniego wykrytego punktu zmiany tempa (np. po migracji), jeśli segment ma co najmniej rok"
+          },
+          "evt": {
+            "type": "object",
+            "properties": {
+              "thresholdQuantile": {
+                "type": "number",
+                "minimum": 0.8,
+                "maximum": 0.995,
+                "default": 0.95,
+                "description": "Próg POT jako kwantyl innowacji"
+              },
+              "runLength": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 30,
+                "default": 3,
+                "description": "Deklasteryzacja: dni bez przekroczenia kończące zdarzenie"
+              },
+              "minSigmas": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10,
+                "default": 3,
+                "description": "Próg nie niżej niż mediana + tyle odpornych odchyleń standardowych (ponad typową zmiennością)"
+              },
+              "maxJumpFactor": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 100,
+                "default": 3,
+                "description": "Skok w symulacji co najwyżej tyle razy większy od największego zaobserwowanego (ogranicza ekstrapolację ogona GPD)"
+              }
+            },
+            "additionalProperties": false,
+            "default": {}
+          },
+          "backtest": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": true
+              },
+              "origins": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12,
+                "default": 5,
+                "description": "Liczba okien walidacji"
+              },
+              "simulations": {
+                "type": "integer",
+                "minimum": 50,
+                "maximum": 5000,
+                "default": 300
+              }
+            },
+            "additionalProperties": false,
+            "default": {}
+          },
+          "maxGapDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 60,
+            "default": 7,
+            "description": "Luki do tylu dni są uzupełniane interpolacją"
+          },
+          "cache": {
+            "type": "boolean",
+            "default": true,
+            "description": "Historia z pamięci podręcznej: z InfluxDB pobierane są tylko ostatnie dni (REPORT_CACHE_REFRESH_DAYS), całość co REPORT_CACHE_FULL_REFRESH_DAYS"
+          },
+          "capacity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "Pojemność: liczba (jednostki danych) albo zapytanie (np. TOTAL.GB) z tym samym aliasem co seria"
+          },
+          "attentionProbability": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "\"Wymaga uwagi\", gdy prawdopodobieństwo przekroczenia pojemności w horyzoncie >= tej wartości, np. 0,1"
+          },
+          "details": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "default": 3,
+            "description": "Ile serii (najbardziej zagrożonych) dostaje pełną analizę; pozostałe - tylko tabela zbiorcza"
+          },
+          "queries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "alias": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Nazwa serii w legendzie; może zawierać $tag_NAZWA"
+                },
+                "query": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Zapytanie InfluxQL z makrami $timeFilter i $__interval"
+                },
+                "color": {
+                  "type": "string",
+                  "description": "Kolor serii: nazwa z Grafany (red, blue, semi-dark-green...) lub #RRGGBB"
+                }
+              },
+              "required": [
+                "alias",
+                "query"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "description": "Zapytania (najlepiej max dzienne: GROUP BY time(1d)); GROUP BY tag - analiza każdej serii"
+          }
+        },
+        "required": [
+          "id",
+          "queries"
+        ],
+        "additionalProperties": false
+      },
+      "default": [],
+      "description": "Prognozy maksymalnej zajętości (trend, EVT, Monte Carlo, backtest) - {{FORECAST:id}}, {{FORECASTS}}"
     },
     "output": {
       "type": "object",

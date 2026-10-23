@@ -69,11 +69,14 @@ export function diffQueries(current: readonly PanelQuery[], desired: readonly Pa
                 changes.push({ field: `warunek "${key}"`, before: q.condition ?? null, after: target.condition });
                 style.condition = target.condition;
             }
-            for (const field of ['unit', 'hidden'] as const) {
-                if (target[field] !== undefined && target[field] !== q[field]) {
-                    changes.push({ field: `${field === 'unit' ? 'jednostka' : 'ukryta'} "${key}"`, before: q[field] ?? null, after: target[field] });
-                    (style as Record<string, unknown>)[field] = target[field];
-                }
+            if (target.unit !== undefined && target.unit !== q.unit) {
+                changes.push({ field: `jednostka "${key}"`, before: q.unit ?? null, after: target.unit });
+                style.unit = target.unit;
+            }
+            // brak "hidden" = widoczne (Grafana nie zapisuje "hide": false)
+            if (target.hidden !== undefined && target.hidden !== Boolean(q.hidden)) {
+                changes.push({ field: `ukryta "${key}"`, before: Boolean(q.hidden), after: target.hidden });
+                style.hidden = target.hidden;
             }
             if (target.dashed !== undefined && target.dashed !== Boolean(q.dashed)) {
                 changes.push({ field: `linia przerywana "${key}"`, before: Boolean(q.dashed), after: target.dashed });

@@ -1,0 +1,47 @@
+{
+  "$schema": "../../../schemas/report.schema.json",
+  "title": "DEV: zapytania i wyrażenia jak w Grafanie",
+  "description": "Zapytania z refId, wyrażenia Math i Threshold oraz analizy (trend, średnia krocząca, prognoza) jako kolejne zapytania wykresu.",
+  "timeRange": "2y",
+  "charts": [
+    {
+      "id": "sg2",
+      "title": "LPAR1 / SG2 - zajętość, trend i prognoza",
+      "unit": "decgbytes",
+      "interval": "1d",
+      "queries": [
+        {
+          "refId": "A",
+          "alias": "USED.GB",
+          "query": "SELECT max(\"VAL\") FROM \"HF.STG_DAILY\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG2' AND \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval) fill(none)"
+        },
+        {
+          "refId": "B",
+          "alias": "TOTAL.GB",
+          "query": "SELECT max(\"VAL\") FROM \"HF.STG_DAILY\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG2' AND \"MTYPE\" = 'TOTAL.GB' AND $timeFilter GROUP BY time($__interval) fill(none)",
+          "color": "purple",
+          "dashed": true
+        },
+        { "refId": "C", "alias": "Zajętość", "expression": "$A / $B", "unit": "percentunit", "hidden": true },
+        { "refId": "D", "alias": "Średnia 30 dni", "analysis": { "type": "moving-average", "input": "A", "window": "30d" } },
+        { "refId": "E", "alias": "Trend", "analysis": { "type": "trend", "input": "A", "threshold": 15000 } },
+        { "refId": "F", "alias": "Prognoza {quantile}", "analysis": { "type": "forecast", "input": "A", "horizon": "1y", "quantiles": ["p50", "p95"], "capacity": 15000 } }
+      ]
+    },
+    {
+      "id": "pct",
+      "title": "LPAR1 / SG2 - zajętość [%] i przekroczenie 70%",
+      "unit": "percentunit",
+      "interval": "1d",
+      "timeRange": "90d",
+      "queries": [
+        { "refId": "A", "alias": "USED.GB", "hidden": true, "query": "SELECT max(\"VAL\") FROM \"HF.STG_DAILY\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG2' AND \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval) fill(none)" },
+        { "refId": "B", "alias": "TOTAL.GB", "hidden": true, "query": "SELECT max(\"VAL\") FROM \"HF.STG_DAILY\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG2' AND \"MTYPE\" = 'TOTAL.GB' AND $timeFilter GROUP BY time($__interval) fill(none)" },
+        { "refId": "C", "alias": "Zajętość", "expression": "$A / $B" },
+        { "refId": "D", "alias": "Powyżej 70%", "threshold": { "input": "C", "evaluator": "gt", "value": 0.7 }, "unit": "bool", "color": "red" }
+      ]
+    }
+  ],
+  "output": { "formats": ["html", "pdf"] },
+  "email": { "enabled": false }
+}

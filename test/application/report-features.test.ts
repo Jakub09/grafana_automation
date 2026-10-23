@@ -8,6 +8,7 @@ import { statsTable } from '../../src/application/reporting/report-html';
 import { TimeRange } from '../../src/domain/shared/time-range';
 import { MeasurementSchema, MetricsRepository } from '../../src/domain/metrics/metrics.repository';
 import { TimeSeries } from '../../src/domain/metrics/time-series';
+import { createRandom } from '../../src/domain/forecasting/random';
 import { PlannedDashboard } from '../../src/domain/provisioning/provisioning-planner';
 import { ReportDefinition, ReportDefinitionProps } from '../../src/domain/reporting/report-definition';
 import { logger } from '../../src/shared/logger';
@@ -68,7 +69,7 @@ function setup(definition: ReportDefinition, template: string, dashboards: Plann
 }
 
 const definition = (overrides: Partial<ReportDefinitionProps>) => new ReportDefinition({
-    id: 'r', title: 'Raport', templatePath: 't.html', timeRange: '7d', charts: [], rankings: [],
+    id: 'r', title: 'Raport', templatePath: 't.html', timeRange: '7d', charts: [], rankings: [], forecasts: [],
     output: { formats: ['html', 'pdf'], fileName: '{id}', pdf: { format: 'A4', landscape: false } },
     email: { enabled: true, recipients: ['a@x.pl'], subject: '{title}{attention}', attachPdf: false, onlyIfAttention: false },
     ...overrides,
@@ -227,4 +228,154 @@ test('Wykres z wyrażeniem: składniki ukryte, C = $A / $B liczone lokalnie, inn
     assert.equal(rendered.chart.rightUnit, 'percentunit');
     assert.deepEqual(statsTable(rendered).rows[1].slice(0, 2), ['Zajętość', '25%']);
     void writer;
+});
+
+/** InfluxDB na niby: dzienne pomiary z szumem i skokami; "sg=SG1:2:0.01" - tempo 2/dobę, skoki z prawd. 1% dziennie */
+class NoisyDailyMetrics extends LinearMetrics {
+    async query(q: string) {
+        this.queries.push(q);
+        const [, from, to] = q.match(/time >= (\d+)ms AND time <= (\d+)ms/)!.map(Number);
+        if (q.includes('capacity')) {
+            return [new TimeSeries('m', { SGN: 'SG1' }, [{ timestamp: to - DAY, value: 9000 }]), new TimeSeries('m', { SGN: 'SG2' }, [{ timestamp: to - DAY, value: 50000 }])];
+        }
+        return [...q.matchAll(/(SG\d):([\d.]+):([\d.]+)/g)].map(([, sg, rate, jumpProb], k) => {
+            const rng = createRandom(k + 1);
+            const points = [];
+            let r = 0;
+            for (let t = Math.ceil(from / DAY) * DAY, d = 0; t <= to; t += DAY, d++) {
+                r = 0.7 * r + (rng.next() < Number(jumpProb) ? 200 + rng.next() * 200 : rng.normal() * 8);
+                points.push({ timestamp: t, value: 4000 + Number(rate) * d + r });
+            }
+            return new TimeSeries('m', { SGN: sg }, points);
+        });
+    }
+}
+
+test('Raport z prognozą 5 lat: tabela zbiorcza wg ryzyka, wykres z wachlarzem, wnioski, tabele EDA/EVT/backtest, pojemność z zapytania, "wymaga uwagi"', async () => {
+    const forecastDef = {
+        id: 'cap', title: 'Prognoza zajętości SG', unit: 'decgbytes', timeRange: '5y', horizon: '5y', simulations: 400, seed: 7,
+        trendModel: 'auto' as const, loessSpan: 0.3, quantileTau: 0.95, trendFromLastChange: false,
+        evt: { thresholdQuantile: 0.95, runLength: 3, minSigmas: 3, maxJumpFactor: 3 }, backtest: { enabled: true, origins: 3, simulations: 100 }, maxGapDays: 7, cache: false,
+        capacity: { query: 'SELECT capacity WHERE $timeFilter' }, attentionProbability: 0.5, details: 1,
+        queries: [{ alias: '$tag_SGN', query: 'SELECT SG1:2:0.01 SG2:0.5:0.005 WHERE $timeFilter GROUP BY time($__interval), "SGN"' }],
+    };
+    const def = definition({ forecasts: [forecastDef] });
+    const mail = new FakeMail();
+    const writer = new FakeReportWriter();
+    const metrics = new NoisyDailyMetrics();
+    const service = new ReportService(
+        { list: async () => [def], findById: async () => def }, new InMemoryDashboards(),
+        new ChartService(metrics, new FakeRenderer(), path.join(os.tmpdir(), 'grafana-automation-test')),
+        new StaticTemplates('{{#IF ATTENTION}}{{ATTENTION}}{{/IF}}{{FORECASTS}}'), mail, writer, { outputPath: '/out' },
+    );
+    const result = await service.run('r');
+
+    assert.ok(metrics.queries.every(q => q.includes('time >= ')));
+    assert.ok(metrics.queries[0].includes('GROUP BY time(86400s)'), 'historia z interwałem 1 dzień');
+    const [sg1, sg2] = result.forecasts[0].series;
+    assert.deepEqual([sg1.label, sg2.label], ['SG1', 'SG2']); // SG1 (pojemność 9000 przy ~7650 i +2/dobę) - najbardziej zagrożony
+    assert.equal(sg1.capacity, 9000);
+    assert.ok(sg1.capacityProbability! > 0.95 && sg2.capacityProbability! < 0.05);
+    assert.ok(sg1.max!.p50 > 7650 + 2 * 1800 && sg1.max!.p95 > sg1.max!.p50);
+    assert.deepEqual(result.attention.map(a => a.series), ['SG1']);
+
+    const html = mail.sent[0].html;
+    assert.match(html, /Prognoza maksymalnej zajętości w ciągu 5 lat/);
+    assert.match(html, /Z prawdopodobieństwem 95% największa zajętość w ciągu 5 lat nie przekroczy/);
+    for (const title of ['Rozkład maksimum', 'Maksima w kolejnych latach', 'Modele trendu', 'Analiza danych (EDA)', 'Odchylenia od trendu', 'Walidacja historyczna']) {
+        assert.ok(html.includes(title), `brak sekcji: ${title}`);
+    }
+    assert.equal(mail.sent[0].inlineImages.length, 1, 'wykres tylko dla 1 serii (details: 1)');
+    const chart = writer.requests[0].document.sections.find(s => s.kind === 'chart')!.chart!;
+    assert.deepEqual(chart.series.map(s => s.label).slice(0, 5),
+        ['Historia (dzienne maksimum)', chart.series[1].label, 'Prognoza P50', 'Prognoza P95', 'Prognoza P99']);
+    assert.ok(chart.series.some(s => s.label.startsWith('Pojemność')));
+    assert.deepEqual(await service.validate('r'), { reportId: 'r', valid: true, errors: [] });
+});
+
+test('Prognoza odporna na dane bez szumu (stała, idealnie liniowa) - wynik bez wyjątków, maksimum = trend', async () => {
+    const { forecast } = await import('../../src/domain/forecasting/forecast.js');
+    const start = Date.UTC(2022, 0, 1);
+    const flat = Array.from({ length: 900 }, (_, d) => ({ timestamp: start + d * DAY, value: 500 }));
+    const linear = flat.map((p, d) => ({ ...p, value: 500 + d }));
+    const a = forecast(flat, { simulations: 100, horizonDays: 365 });
+    assert.equal(a.simulation.max.p99, 500);
+    const b = forecast(linear, { simulations: 100, horizonDays: 365, capacity: 1500 });
+    assert.ok(Math.abs(b.simulation.max.p50 - (500 + 899 + 365)) < 2);
+    assert.ok(b.simulation.capacity!.probability === 1 && b.simulation.capacity!.trendDaysToCapacity === 102);
+});
+
+test('Zapytania wykresu jak w Grafanie: refId/alias/query/unit + wyrażenia (math, threshold) i analizy (trend, średnia, prognoza) z wejściem', async () => {
+    const def = definition({
+        timeRange: '2y',
+        charts: [{
+            id: 'g', title: 'SG1', unit: 'decgbytes',
+            source: {
+                type: 'queries', queries: [
+                    { refId: 'A', alias: 'USED.GB', query: 'SELECT SG1:2:0.01 WHERE $timeFilter' },
+                    { refId: 'B', alias: 'TOTAL.GB', query: 'SELECT capacity WHERE $timeFilter', hidden: true },
+                    { refId: 'C', alias: 'Zajętość', query: '$A / $B', type: 'math', unit: 'percentunit' },
+                    { refId: 'D', alias: 'Trend', query: 'A', type: 'analysis', analysis: { type: 'trend', forecast: '30d' } },
+                    { refId: 'E', alias: 'Średnia 30 dni', query: 'A', type: 'analysis', analysis: { type: 'moving-average', window: '30d' } },
+                    { refId: 'F', alias: 'Prognoza {quantile}', query: 'A', type: 'analysis', analysis: { type: 'forecast', horizon: '90d', quantiles: ['p50', 'p95'], simulations: 300 } },
+                    { refId: 'G', alias: 'Prognoza zajętości', query: 'C', type: 'analysis', analysis: { type: 'trend' } },
+                ],
+            },
+        }],
+    });
+    const metrics = new NoisyDailyMetrics();
+    // pojemność jako stała seria dzienna (zamiast jednego punktu z NoisyDailyMetrics)
+    metrics.query = (async (q: string) => {
+        const [, from, to] = q.match(/time >= (\d+)ms AND time <= (\d+)ms/)!.map(Number);
+        if (q.includes('capacity')) {
+            const points = [];
+            for (let t = Math.ceil(from / DAY) * DAY; t <= to; t += DAY) points.push({ timestamp: t, value: 10000 });
+            return [new TimeSeries('m', {}, points)];
+        }
+        return NoisyDailyMetrics.prototype.query.call(metrics, q);
+    }) as typeof metrics.query;
+    const writer = new FakeReportWriter();
+    const service = new ReportService({ list: async () => [def], findById: async () => def }, new InMemoryDashboards(),
+        new ChartService(metrics, new FakeRenderer(), path.join(os.tmpdir(), 'grafana-automation-test')),
+        new StaticTemplates('{{CHARTS}}'), new FakeMail(), writer, { outputPath: '/out' });
+    await service.run('r');
+
+    const chart = writer.requests[0].document.sections[0].chart!;
+    const series = chart.series.map(s => [s.label, s.axis, s.derived] as const);
+    assert.deepEqual(series.filter(([, , derived]) => !derived).map(([l, a]) => [l, a]), [['USED.GB', 'left'], ['Zajętość', 'right']]); // B ukryte
+    const derived = series.filter(([, , d]) => d).map(([l, a]) => `${l}|${a}`);
+    assert.deepEqual(derived, ['Trend|left', 'Średnia 30 dni|left', 'Prognoza P50|left', 'Prognoza P95|left', 'Prognoza zajętości|right']);
+    const zaj = chart.series.find(s => s.label === 'Zajętość')!;
+    assert.ok(zaj.points.every(p => p.value > 0.3 && p.value < 0.8), 'C = A / B jako ułamek');
+    assert.ok(chart.notes.some(n => /USED\.GB: maksimum w 90d - P50 .*, P95/.test(n)), chart.notes.join(' | '));
+    assert.ok(chart.xRange!.to > Date.now() + 80 * DAY, 'oś czasu poszerzona o horyzont prognozy');
+});
+
+test('Plik raportu: zapytania wykresu jak w Grafanie - domyślne refId, źródła, odwołania', async () => {
+    const { parseWithSchema, reportFileSchema } = await import('../../src/infrastructure/files/file-schemas.js');
+    const base = (queries: unknown[]) => ({ title: 'R', charts: [{ id: 'c', queries }] });
+    const ok = parseWithSchema(reportFileSchema, base([
+        { alias: 'A1', query: 'SELECT 1' },
+        { refId: 'X', expression: '$A * 2' },
+        { threshold: { input: 'X', evaluator: 'gt', value: 5 } },
+        { alias: 'Trend', analysis: { type: 'trend', input: 'A', forecast: '30d' } },
+    ]), 'r.json');
+    assert.ok(ok);
+    assert.throws(() => parseWithSchema(reportFileSchema, base([{ query: 'SELECT 1' }]), 'r.json'), /wymaga "alias"/);
+    assert.throws(() => parseWithSchema(reportFileSchema, base([{ alias: 'a', query: 'q', expression: '$A' }]), 'r.json'), /dokładnie jedno/);
+    assert.throws(() => parseWithSchema(reportFileSchema, base([{ analysis: { type: 'trend', input: 'A', bogus: 1 } }]), 'r.json'), /bogus/);
+
+    const { JsonReportDefinitionRepository } = await import('../../src/infrastructure/files/json-report-definition.repository.js');
+    const fsp = await import('node:fs/promises');
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'reports-q-'));
+    await fsp.mkdir(path.join(dir, 'r'));
+    await fsp.writeFile(path.join(dir, 'r', 'report.json'), JSON.stringify(base([
+        { alias: 'A1', query: 'SELECT 1' }, { refId: 'X', expression: '$A * 2' }, { alias: 'Trend', analysis: { type: 'trend', input: 'X' } },
+    ])));
+    const loaded = (await new JsonReportDefinitionRepository(dir).findById('r'))!;
+    const source = loaded.charts[0].source as { queries: { refId?: string; type?: string; query: string }[] };
+    assert.deepEqual(source.queries.map(q => [q.refId, q.type ?? 'influx', q.query]), [['A', 'influx', 'SELECT 1'], ['X', 'math', '$A * 2'], ['B', 'analysis', 'X']]);
+
+    await fsp.writeFile(path.join(dir, 'r', 'report.json'), JSON.stringify(base([{ alias: 'A1', query: 'SELECT 1' }, { expression: '$Z + 1' }])));
+    await assert.rejects(new JsonReportDefinitionRepository(dir).findById('r'), /nieistniejącego zapytania Z/);
 });

@@ -134,6 +134,8 @@ dostęp trzeba ograniczyć firewallem.
 | `INFLUXDB_DATABASE` | `metrics` | domyślna baza (schematy i raporty mogą wskazać inną) |
 | `INFLUXDB_USERNAME`, `INFLUXDB_PASSWORD` | `root` / `root` | dane logowania |
 | `INFLUXDB_DATASOURCE_UID` | – | UID źródła danych InfluxDB **w Grafanie**, używany w generowanych panelach i alertach (Connections → Data sources → adres zawiera UID) |
+| `INFLUXDB_MAX_CONCURRENT_QUERIES` | `4` | najwięcej zapytań naraz z jednego procesu; nadmiarowe czekają w kolejce |
+| `INFLUXDB_QUERY_INTERVAL_MS` | `0` | najmniejszy odstęp (ms) między startami kolejnych zapytań, np. `200` |
 
 ### Wykresy
 
@@ -165,6 +167,12 @@ dostęp trzeba ograniczyć firewallem.
 | `BLUEPRINTS_PATH` | `blueprints` | katalog schematów |
 | `REPORTS_PATH` | `reports` | katalog definicji raportów |
 | `REPORTS_OUTPUT_PATH` | `reports-output` | domyślny katalog wygenerowanych raportów |
+| `REPORT_CPU_LIMIT` | `100` | % jednego rdzenia na obliczenia raportu; mniej = dłużej, ale łagodniej ([raporty.md](raporty.md#obciążenie-cpu-i-influxdb)) |
+| `REPORT_NICE` | `10` | priorytet procesu `report run` w CLI (0-19; 0 - bez zmiany) |
+| `REPORT_MAX_CONCURRENT` | `1` | ile raportów naraz generuje serwer; kolejne czekają |
+| `REPORT_CACHE_PATH` | `data/report-cache.db` | pamięć podręczna historii prognoz (SQLite); puste - wyłączona |
+| `REPORT_CACHE_REFRESH_DAYS` | `7` | ile ostatnich dni historii pobierać ponownie przy każdym raporcie |
+| `REPORT_CACHE_FULL_REFRESH_DAYS` | `30` | co ile dni pobrać całą historię od nowa |
 
 ## Konto serwisowe w Grafanie
 

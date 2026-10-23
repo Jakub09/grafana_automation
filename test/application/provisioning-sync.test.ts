@@ -387,3 +387,26 @@ test('QueryTemplate: minInterval podnosi automatyczny $__interval (jak "Min inte
     assert.equal(q.render(TimeRange.lastHours(24 * 3650), undefined, '1d'), `GROUP BY time(${Math.ceil(3650 * 86400 / 500)}s)`);
     assert.equal(q.render(week, '1h', '1d'), 'GROUP BY time(3600s)');
 });
+
+test('diffQueries: "hidden" zapytania, wyrażenia i progu - ukrycie i odkrycie z --update, brak klucza = widoczne (bez fałszywych różnic)', () => {
+    const current = [
+        { refId: 'A', alias: 'USED.GB', query: 'q1' },
+        { refId: 'B', alias: 'USED.PER', query: 'q2', hidden: true },
+        { refId: 'C', alias: 'Zajętość', query: '$A / 2', type: 'math' as const, hidden: true },
+        { refId: 'D', alias: 'Powyżej 90%', query: 'B', type: 'threshold' as const, condition: { evaluator: 'gt' as const, params: [90] } },
+    ];
+    const desired = [
+        { refId: 'A', alias: 'USED.GB', query: 'q1', hidden: true },       // ukrycie zapytania
+        { refId: 'B', alias: 'USED.PER', query: 'q2', hidden: false },     // odkrycie
+        { refId: 'C', alias: 'Zajętość', query: '$A / 2', type: 'math' as const, hidden: true },
+        { refId: 'D', alias: 'Powyżej 90%', query: 'B', type: 'threshold' as const, condition: { evaluator: 'gt' as const, params: [90] }, hidden: true },
+    ];
+    const { queries, changes } = diffQueries(current, desired, new Set());
+    assert.deepEqual(queries.map(q => [q.refId, Boolean(q.hidden)]), [['A', true], ['B', false], ['C', true], ['D', true]]);
+    assert.deepEqual(changes.map(c => [c.field, c.before, c.after]), [
+        ['ukryta "USED.GB"', false, true], ['ukryta "USED.PER"', true, false], ['ukryta "Powyżej 90%"', false, true],
+    ]);
+    // stan zapisany w Grafanie (brak "hide" = widoczne) a blueprint z hidden: false - bez zmian
+    const again = diffQueries(queries.map(q => (q.hidden ? q : { ...q, hidden: undefined })), desired, new Set());
+    assert.deepEqual(again.changes, []);
+});

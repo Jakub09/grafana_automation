@@ -7,6 +7,7 @@ import { ReportDefinitionRepository } from '../../domain/reporting/report-defini
 import { ValidationError } from '../../shared/errors';
 import { logger } from '../../shared/logger';
 import { parseWithSchema, reportFileSchema } from './file-schemas';
+import { ThresholdCondition } from '../../domain/metrics/expression';
 
 const DEFINITION_FILE = 'report.json';
 
@@ -89,17 +90,53 @@ export class JsonReportDefinitionRepository implements ReportDefinitionRepositor
             timeRange: data.timeRange,
             output: data.output,
             email: data.email,
-            charts: data.charts.map(({ queries, panel, blueprint, dashboards, panels, includeInactive, layout, compare, ...chart }) => ({
+            charts: data.charts.map(({ queries: fileQueries, panel, blueprint, dashboards, panels, includeInactive, layout, compare, ...chart }) => {
+                const queries = fileQueries && toReportQueries(fileQueries);
+                return {
                 ...chart,
                 compare: compare === undefined ? undefined
                     : typeof compare === 'string' ? { period: compare, overlay: true, label: 'poprzedni okres' }
                     : { period: compare.period, overlay: compare.overlay, label: compare.label ?? 'poprzedni okres' },
                 source: sourceOf({ queries, panel, blueprint, dashboards, panels, includeInactive }, layout) as ReportChartSource,
-            })),
+            };
+            }),
+            forecasts: data.forecasts,
             rankings: data.rankings.map(({ queries, blueprint, dashboards, panels, includeInactive, ...ranking }) => ({
                 ...ranking,
                 source: sourceOf({ queries, blueprint, dashboards, panels, includeInactive }) as ReportRankingDefinition['source'],
             })),
         });
     }
+}
+
+type FileChartQuery = {
+    refId?: string; alias?: string; query?: string; expression?: string; unit?: string; color?: string; dashed?: boolean; hidden?: boolean;
+    threshold?: { input: string; evaluator: ThresholdCondition['evaluator']; value?: number; range?: [number, number] };
+    analysis?: { type: string; input: string; [option: string]: unknown };
+};
+
+/** Zapytania wykresu z pliku -> domena: refId domyślnie A, B, C... (bez kolizji z podanymi), wyrażenia i analizy jako typy */
+function toReportQueries(queries: FileChartQuery[]): ReportQuery[] {
+    const used = new Set(queries.map(q => q.refId).filter((r): r is string => Boolean(r)));
+    let next = 0;
+    const letter = (i: number): string => (i < 26 ? String.fromCharCode(65 + i) : letter(Math.floor(i / 26) - 1) + letter(i % 26));
+    return queries.map(({ refId, query, expression, threshold, analysis, ...rest }) => {
+        let id = refId;
+        while (!id) {
+            const candidate = letter(next++);
+            if (!used.has(candidate)) { id = candidate; used.add(candidate); }
+        }
+        if (expression) return { ...rest, refId: id, query: expression, type: 'math' as const };
+        if (threshold) {
+            return {
+                ...rest, refId: id, query: threshold.input, type: 'threshold' as const,
+                condition: { evaluator: threshold.evaluator, params: threshold.value !== undefined ? [threshold.value] : [...threshold.range!] },
+            };
+        }
+        if (analysis) {
+            const { input, ...config } = analysis;
+            return { ...rest, refId: id, query: input, type: 'analysis' as const, analysis: config };
+        }
+        return { ...rest, refId: id, query: query! };
+    });
 }

@@ -3,6 +3,8 @@ import { ActiveSeries, MeasurementSchema, MetricsRepository } from '../../domain
 import { quoteIdentifier } from '../../domain/metrics/influxql';
 import { DataPoint, TimeSeries } from '../../domain/metrics/time-series';
 import { ExternalServiceError } from '../../shared/errors';
+import { logger } from '../../shared/logger';
+import { RateLimiter } from '../../shared/pacing';
 import { AppConfig } from '../config/app.config';
 import { call } from '../http/axios-errors';
 import { instrumentHttp } from '../http/http-logging';
@@ -25,8 +27,12 @@ interface InfluxResponse {
 /** InfluxDB 1.x (InfluxQL, endpoint /query) */
 export class InfluxMetricsRepository implements MetricsRepository {
     private readonly http: AxiosInstance;
+    /** Ogranicza obciążenie bazy: liczba zapytań naraz i odstęp między nimi (INFLUXDB_MAX_CONCURRENT_QUERIES, INFLUXDB_QUERY_INTERVAL_MS) */
+    private readonly limiter: RateLimiter;
 
-    constructor(private readonly config: AppConfig['influxdb']) {
+    constructor(private readonly config: Omit<AppConfig['influxdb'], 'maxConcurrentQueries' | 'queryIntervalMs'>
+        & Partial<Pick<AppConfig['influxdb'], 'maxConcurrentQueries' | 'queryIntervalMs'>>) {
+        this.limiter = new RateLimiter(config.maxConcurrentQueries ?? 4, config.queryIntervalMs ?? 0);
         this.http = instrumentHttp(axios.create({
             baseURL: config.url,
             timeout: 30000,
@@ -94,9 +100,12 @@ export class InfluxMetricsRepository implements MetricsRepository {
 
     private async execute(query: string, database?: string): Promise<InfluxResponse> {
         const db = database || this.config.database;
-        const data = await call('InfluxDB', `Zapytanie (baza ${db})`, () =>
+        if (this.limiter.queued >= this.limiter.maxConcurrent) {
+            logger.debug(`[InfluxDB] zapytanie czeka w kolejce (${this.limiter.queued} przed nim)`);
+        }
+        const data = await this.limiter.run(() => call('InfluxDB', `Zapytanie (baza ${db})`, () =>
             this.http.get<InfluxResponse>('/query', { params: { db, q: query, epoch: 'ms' } })
-        );
+        ));
         const failed = data.results?.find(r => r.error);
         if (failed) {
             throw new ExternalServiceError('InfluxDB', `${failed.error} (baza ${db}, zapytanie: ${query})`);

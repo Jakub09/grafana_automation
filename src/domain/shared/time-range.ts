@@ -18,9 +18,20 @@ function add(date: Date, amount: number, unit: TimeUnit): Date {
         case 'h': d.setHours(d.getHours() + amount); break;
         case 'd': d.setDate(d.getDate() + amount); break;
         case 'w': d.setDate(d.getDate() + amount * 7); break;
-        case 'M': d.setMonth(d.getMonth() + amount); break;
-        case 'y': d.setFullYear(d.getFullYear() + amount); break;
+        case 'M': return addMonths(d, amount);
+        case 'y': return addMonths(d, amount * 12);
     }
+    return d;
+}
+
+/** Miesiące z przycięciem dnia jak w Grafanie: 31.03 - 1M = 28.02 (a nie 03.03 jak w setMonth) */
+function addMonths(date: Date, amount: number): Date {
+    const d = new Date(date);
+    const day = d.getDate();
+    d.setDate(1);
+    d.setMonth(d.getMonth() + amount);
+    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(day, lastDay));
     return d;
 }
 

@@ -134,7 +134,48 @@ export async function seedHistory(influxUrl: string, db: string, stepMinutes = 1
         await write(influxUrl, db, batch);
         points += batch.length;
     }
+    points += await seedDailyHistory(influxUrl, db, end);
     return { points, anchor };
+}
+
+/**
+ * "HF.STG_DAILY" - 5 lat pomiarów raz dziennie (prognozy w raportach). Tagi LPAR, SGN, MTYPE = USED.GB / TOTAL.GB / USED.PER.
+ *   LPAR1/SG1 - +1,5 GB/dobę, pojemność 8000 (raczej wystarczy na 5 lat)
+ *   LPAR1/SG2 - +3 GB/dobę, od 1,5 roku +6 GB/dobę (punkt zmiany), pojemność 15000 (zabraknie)
+ *   LPAR2/SG1 - bez trendu, chwilowe skoki (pliki tymczasowe), pojemność 9000
+ */
+const DAILY_SERIES = [
+    { lpar: 'LPAR1', sgn: 'SG1', base: 2000, growth: (d: number) => 1.5 * d, total: 8000, jumps: 0.01 },
+    { lpar: 'LPAR1', sgn: 'SG2', base: 3000, growth: (d: number) => (d < 1278 ? 3 * d : 3 * 1278 + 6 * (d - 1278)), total: 15000, jumps: 0.01 },
+    { lpar: 'LPAR2', sgn: 'SG1', base: 5000, growth: () => 0, total: 9000, jumps: 0.02 },
+];
+
+async function seedDailyHistory(influxUrl: string, db: string, end: number): Promise<number> {
+    const days = Math.round(5 * 365.25);
+    const start = Math.floor(end / DAY) * DAY - days * DAY + 2 * 3600_000; // codziennie o 2:00 UTC
+    const lines: string[] = [];
+    DAILY_SERIES.forEach((s, k) => {
+        let state = 1234 + k;
+        const random = () => {
+            state = (state + 0x6d2b79f5) >>> 0;
+            let t = Math.imul(state ^ (state >>> 15), state | 1);
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+        let r = 0;
+        for (let d = 0; d <= days; d++) {
+            const shock = random() < s.jumps ? 150 + random() * 350 : (random() + random() + random() - 1.5) * 30;
+            r = 0.75 * r + shock;
+            const used = Math.round((s.base + s.growth(d) + r) * 100) / 100;
+            const t = start + d * DAY;
+            const tags = `LPAR=${s.lpar},SGN=${s.sgn}`;
+            lines.push(`HF.STG_DAILY,${tags},MTYPE=USED.GB VAL=${used} ${t}`,
+                `HF.STG_DAILY,${tags},MTYPE=TOTAL.GB VAL=${s.total} ${t}`,
+                `HF.STG_DAILY,${tags},MTYPE=USED.PER VAL=${Math.round((used / s.total) * 10000) / 100} ${t}`);
+        }
+    });
+    for (let i = 0; i < lines.length; i += 5000) await write(influxUrl, db, lines.slice(i, i + 5000));
+    return lines.length;
 }
 
 async function follow(influxUrl: string, db: string, anchor: number): Promise<never> {
