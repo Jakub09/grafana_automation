@@ -1,6 +1,5 @@
 import { RequestHandler, Router } from 'express';
 import { z } from 'zod';
-import { zodToJsonSchema } from 'zod-to-json-schema';
 
 type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
 
@@ -10,9 +9,9 @@ export interface RouteDoc {
     description?: string;
     tag: string;
     /** Parametry zapytania (?a=...) - ten sam schemat służy do walidacji */
-    query?: z.AnyZodObject;
+    query?: z.ZodObject;
     /** Treść żądania (JSON) - ten sam schemat służy do walidacji */
-    body?: z.ZodTypeAny;
+    body?: z.ZodType;
     /** Rodzaj odpowiedzi: json (domyślnie), file (plik do pobrania), none (204) */
     produces?: 'json' | 'file' | 'none';
     /** Kod odpowiedzi sukcesu (domyślnie 200, dla produces=none 204) */
@@ -46,8 +45,9 @@ export class DocumentedRouter {
     }
 }
 
-const jsonSchema = (schema: z.ZodTypeAny) => {
-    const { $schema: _s, ...rest } = zodToJsonSchema(schema, { target: 'openApi3', $refStrategy: 'none' }) as Record<string, unknown>;
+/** Schemat treści / parametrów w OpenAPI 3.0 - postać wejściowa (pola z wartością domyślną są opcjonalne) */
+const jsonSchema = (schema: z.ZodType) => {
+    const { $schema: _s, ...rest } = z.toJSONSchema(schema, { target: 'openapi-3.0', io: 'input', unrepresentable: 'any' }) as Record<string, unknown>;
     return rest;
 };
 

@@ -8,6 +8,7 @@ const PANEL_LABEL_ANNOTATION = 'automation_panel_label';
 const PANEL_TITLE_ANNOTATION = 'automation_panel_title';
 // Grafana przyjmuje __dashboardUid__ tylko razem z __panelId__ - reguła dashboardu ma własną adnotację
 const DASHBOARD_ANNOTATION = 'automation_dashboard_uid';
+const VALUE_UNIT_ANNOTATION = 'automation_value_unit';
 
 const withoutKeys = (record: Record<string, string>, keys: (string | null)[]) => {
     for (const key of keys) if (key) delete record[key];
@@ -109,6 +110,7 @@ export function alertRuleToGrafana(rule: AlertRule): GrafanaAlertRuleJson {
     }
     if (p.summary) annotations.summary = p.summary;
     if (p.showOnChart === false) annotations[CHART_ANNOTATION] = 'false';
+    if (p.valueUnit) annotations[VALUE_UNIT_ANNOTATION] = p.valueUnit;
     if (p.panelLabel && p.panelTitlePattern) {
         annotations[PANEL_LABEL_ANNOTATION] = p.panelLabel;
         annotations[PANEL_TITLE_ANNOTATION] = p.panelTitlePattern;
@@ -128,6 +130,7 @@ export function alertRuleToGrafana(rule: AlertRule): GrafanaAlertRuleJson {
         for: p.pendingPeriod,
         annotations: withInactivity(withoutKeys({ ...original?.annotations, ...annotations }, [
             p.showOnChart === false ? null : CHART_ANNOTATION,
+            p.valueUnit ? null : VALUE_UNIT_ANNOTATION,
             ...(p.panelLabel ? [] : [PANEL_LABEL_ANNOTATION, PANEL_TITLE_ANNOTATION, DASHBOARD_ANNOTATION]),
             // reguła dashboardu nie może mieć __dashboardUid__ bez __panelId__ (np. po przejściu z reguły panelu)
             ...(p.panelId === undefined ? ['__dashboardUid__', '__panelId__'] : []),
@@ -218,6 +221,7 @@ export function alertRuleToDomain(raw: GrafanaAlertRuleJson): AlertRule {
         managed,
         inactiveSince: raw.annotations?.[INACTIVE_ANNOTATION],
         showOnChart: raw.annotations?.[CHART_ANNOTATION] !== 'false',
+        ...(raw.annotations?.[VALUE_UNIT_ANNOTATION] ? { valueUnit: raw.annotations[VALUE_UNIT_ANNOTATION] } : {}),
         ...(raw.annotations?.[PANEL_LABEL_ANNOTATION] && raw.annotations?.[PANEL_TITLE_ANNOTATION] ? {
             panelLabel: raw.annotations[PANEL_LABEL_ANNOTATION],
             panelTitlePattern: raw.annotations[PANEL_TITLE_ANNOTATION],

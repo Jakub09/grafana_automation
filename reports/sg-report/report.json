@@ -1,0 +1,150 @@
+{
+  "$schema": "../../schemas/report.schema.json",
+  "title": "Storage group LPAR1 / SG1",
+  "description": "Zajętość storage group SG1 na LPAR1: ostatnie 90 dni, trend, prognoza na 90 dni i prognoza maksymalnej zajętości na 5 lat.",
+  "template": "template.html",
+  "timeRange": "90d",
+  "charts": [
+    {
+      "id": "gb",
+      "title": "LPAR1 / SG1 - zajętość [GB]",
+      "database": "mfmetrics",
+      "unit": "decgbytes",
+      "yLabel": "Pojemność",
+      "interval": "1d",
+      "compare": {
+        "period": "previous",
+        "overlay": false,
+        "label": "poprzednie 90 dni"
+      },
+      "queries": [
+        {
+          "refId": "A",
+          "alias": "USED.GB",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG1' AND \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval) fill(none)"
+        },
+        {
+          "refId": "B",
+          "alias": "TOTAL.GB",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG1' AND \"MTYPE\" = 'TOTAL.GB' AND $timeFilter GROUP BY time($__interval) fill(none)",
+          "color": "purple",
+          "dashed": true
+        },
+        {
+          "refId": "C",
+          "alias": "Próg 90%",
+          "expression": "$B * 0.9",
+          "color": "red",
+          "dashed": true
+        },
+        {
+          "refId": "D",
+          "alias": "Średnia 7 dni",
+          "analysis": {
+            "type": "moving-average",
+            "input": "A",
+            "window": "7d"
+          }
+        },
+        {
+          "refId": "E",
+          "alias": "Trend",
+          "analysis": {
+            "type": "trend",
+            "input": "A",
+            "forecast": "90d"
+          }
+        },
+        {
+          "refId": "F",
+          "alias": "Prognoza {quantile}",
+          "analysis": {
+            "type": "forecast",
+            "input": "A",
+            "horizon": "90d",
+            "quantiles": [
+              "p50",
+              "p95"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pct",
+      "title": "LPAR1 / SG1 - zajętość [%]",
+      "database": "mfmetrics",
+      "unit": "percent",
+      "yLabel": "Zajętość",
+      "interval": "1d",
+      "queries": [
+        {
+          "refId": "A",
+          "alias": "USED.PER",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG1' AND \"MTYPE\" = 'USED.PER' AND $timeFilter GROUP BY time($__interval) fill(none)"
+        },
+        {
+          "refId": "C",
+          "alias": "Trend",
+          "analysis": {
+            "type": "trend",
+            "input": "A",
+            "forecast": "90d",
+            "threshold": 90
+          }
+        },
+        {
+          "refId": "D",
+          "alias": "Próg 90%",
+          "analysis": {
+            "type": "threshold",
+            "input": "A",
+            "value": 90
+          }
+        }
+      ],
+      "attention": {
+        "above": 90,
+        "forecast": {
+          "threshold": 90,
+          "within": "30d"
+        }
+      }
+    }
+  ],
+  "forecasts": [
+    {
+      "id": "max5y",
+      "title": "LPAR1 / SG1 - prognoza maksymalnej zajętości na 5 lat",
+      "database": "mfmetrics",
+      "unit": "decgbytes",
+      "timeRange": "5y",
+      "horizon": "5y",
+      "trendFromLastChange": true,
+      "capacity": {
+        "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG1' AND \"MTYPE\" = 'TOTAL.GB' AND $timeFilter GROUP BY time($__interval) fill(none)"
+      },
+      "attentionProbability": 0.1,
+      "details": 1,
+      "queries": [
+        {
+          "alias": "USED.GB",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG1' AND \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval) fill(none)"
+        }
+      ]
+    }
+  ],
+  "output": {
+    "formats": [
+      "html",
+      "pdf"
+    ]
+  },
+  "email": {
+    "enabled": false,
+    "recipients": [
+      "storage-team@firma.pl"
+    ],
+    "subject": "[STORAGE] {title}{attention}"
+  }
+}

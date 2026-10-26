@@ -86,6 +86,11 @@ export interface AlertRuleProps {
      */
     showOnChart?: boolean;
     /**
+     * Jednostka Grafany wartości reguły (np. "percent"), gdy inna niż panelu - np. alert na USED.PER przy panelu w GB.
+     * Mail z alertem formatuje nią wartość; bez niej - jednostka panelu, ale tylko gdy reguła liczy to co panel (showOnChart).
+     */
+    valueUnit?: string;
+    /**
      * Reguła wielowymiarowa dashboardu (bez panelId): etykieta instancji wskazująca panel (np. "SGN")
      * i wzorzec tytułu panelu, np. "LPAR1 / {panel}" - mail rysuje dla każdej instancji wykres jej panelu.
      */
@@ -96,7 +101,7 @@ export interface AlertRuleProps {
 
 export type AlertRuleChanges = Partial<Pick<AlertRuleProps,
     'title' | 'query' | 'nodes' | 'conditionRefId' | 'lookbackSeconds' | 'condition' | 'pendingPeriod' | 'labels' | 'summary'
-    | 'receiver' | 'notification' | 'noDataState' | 'execErrState' | 'ruleGroup' | 'showOnChart' | 'panelLabel' | 'panelTitlePattern'>>;
+    | 'receiver' | 'notification' | 'noDataState' | 'execErrState' | 'ruleGroup' | 'showOnChart' | 'valueUnit' | 'panelLabel' | 'panelTitlePattern'>>;
 
 export interface PanelAlertContext {
     folderUid?: string;
@@ -105,6 +110,7 @@ export interface PanelAlertContext {
     nodes?: AlertNode[]; // własne węzły (kilka zapytań, wyrażenia) zamiast jednego zapytania
     conditionRefId?: string;
     showOnChart?: boolean; // domyślnie true
+    valueUnit?: string;
     refId?: string; // które zapytanie panelu użyć (domyślnie pierwsze widoczne)
     title?: string;
     summary?: string;
@@ -156,6 +162,7 @@ export class AlertRule {
             noDataState: 'NoData',
             execErrState: 'Error',
             showOnChart: ctx.showOnChart ?? true,
+            ...(ctx.valueUnit ? { valueUnit: ctx.valueUnit } : {}),
             panelLabel: ctx.panelLabel,
             panelTitlePattern: ctx.panelTitlePattern,
         });
@@ -197,6 +204,7 @@ export class AlertRule {
             noDataState: 'NoData',
             execErrState: 'Error',
             showOnChart: ctx.showOnChart ?? true,
+            ...(ctx.valueUnit ? { valueUnit: ctx.valueUnit } : {}),
         });
     }
 
@@ -241,6 +249,11 @@ export class AlertRule {
     public get valueRefId(): string | undefined { return this.props.valueRefId; }
     public get panelLabel(): string | undefined { return this.props.panelLabel; }
     public get panelTitlePattern(): string | undefined { return this.props.panelTitlePattern; }
+
+    /** Jednostka wartości do powiadomienia: własna reguły albo panelu (gdy reguła liczy to co panel), inaczej brak */
+    public valueUnitFor(panelUnit: string | undefined): string | undefined {
+        return this.props.valueUnit ?? (this.props.showOnChart !== false ? panelUnit : undefined);
+    }
 
     /** Tytuł panelu dla instancji reguły wielowymiarowej (wartość etykiety panelLabel) */
     public panelTitleFor(dimensions: Record<string, string>): string | null {

@@ -68,7 +68,10 @@ Dokumentacja użytkowa jest w [docs/README.md](README.md).
 | Zmiany tempa na tygodniowych medianach | na przyrostach dziennych chwilowe skoki (wygasające po kilku dniach) dawały fałszywe zmiany tempa |
 | Próg POT nie niżej niż mediana + 3 odporne sd, skoki w symulacji do 3× największego | rzadkie skoki (< 5% dni) przy progu na kwantylu 95% dawały fałszywie ciężki ogon i absurdalne scenariusze |
 | Metryki i OpenAPI bez bibliotek (`prom-client`, generatorów) | mało zależności; OpenAPI z rejestru tras, więc nie rozjedzie się z kodem |
-| `nodemailer` przypięty na sztywno (10.0.11) | starsze wersje miały znane podatności; świeższe miały mniej niż 2 tygodnie |
+| Zależności przypięte na sztywno, wersje co najmniej 2 tygodnie od wydania | mniejsze ryzyko świeżo wydanej, wadliwej lub złośliwej wersji |
+| Wyjątek 26.10.2026: poprawki bezpieczeństwa młodsze niż 2 tygodnie (`nodemailer` 10.2.1, `body-parser` 1.20.9, `undici` 7.30.1) i `zod` 4.6.7 (z 3.x) | ostrzeżenia `npm audit` (DoS, błędy parsowania adresów e-mail, zużycie pamięci); decyzja użytkownika |
+| Style maili i raportów w plikach CSS, przepisywane do `style="..."` biblioteką `juice` | Outlook pomija klasy i `<style>`; edycja wyglądu w jednym miejscu |
+| JSON Schema (edytor) i OpenAPI z wbudowanego `z.toJSONSchema` (zod 4) | bez `zod-to-json-schema`, które nie obsługuje zod 4 |
 
 ## Założenia niepotwierdzone (do sprawdzenia z prawdziwymi danymi)
 

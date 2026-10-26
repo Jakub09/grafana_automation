@@ -176,3 +176,22 @@ test('Reguła wielowymiarowa dashboardu: sekcja i wykres na panel wg etykiety SG
     assert.equal(mail.sent[0].inlineImages.length, 1); // wykres panelu SG2
     assert.ok(html.includes('Brak panelu „LPAR1 / SG7”'));
 });
+
+test('Wartość alertu w jednostce reguły: alert na USED.PER przy panelu w GB -> "%", nie GB; własne zapytanie bez jednostki -> sama liczba', async () => {
+    const { handler, mail, rules, ruleSg2, ruleD2 } = await setup();
+    // reguła z własnym zapytaniem w procentach (alert.unit = "percent") i druga - własne zapytanie bez jednostki
+    rules.replace(AlertRule.restore({ ...ruleSg2.toProps(), showOnChart: false, valueUnit: 'percent' }));
+    rules.replace(AlertRule.restore({ ...ruleD2.toProps(), showOnChart: false }));
+
+    await handler.handle(toAlertNotification({
+        status: 'firing', externalURL: GRAFANA,
+        alerts: [
+            alert(ruleSg2.uid!, { alertname: ruleSg2.title }, { values: { B: 93.5, C: 1 } }),
+            alert(ruleD2.uid!, { alertname: ruleD2.title }, { values: { B: 91.25, C: 1 } }),
+        ],
+    }), 'task-unit');
+    const { html } = mail.sent[0];
+    assert.ok(html.includes('<b>93,5%</b>'), 'procent zamiast GB');
+    assert.ok(html.includes('<b>91,25</b>'), 'nieznana jednostka - sama liczba');
+    assert.ok(!html.includes('93,5 GB') && !html.includes('91,25 GB'));
+});

@@ -23,6 +23,8 @@ export interface BlueprintAlert extends AlertPolicy {
     scope?: 'panel' | 'dashboard';
     /** Rysuj próg i moment przekroczenia na wykresie w mailu; domyślnie tak, chyba że alert ma własne zapytanie */
     showOnChart?: boolean;
+    /** Jednostka wartości alertu (np. "percent"), gdy inna niż panelu - wartość w mailu */
+    unit?: string;
 }
 
 /** Filtr wartości tagu; wzorce z "*", np. "TEST*" */

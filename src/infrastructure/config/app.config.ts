@@ -71,6 +71,8 @@ export interface AppConfig {
             password?: string;
         };
         alertTemplatePath: string;
+        /** Style maila z alertem (CSS przepisywany do style="..."); null - bez */
+        alertCssPath: string | null;
     };
     provisioning: {
         /** Seria bez danych dłużej niż tyle godzin jest nieaktywna */
@@ -92,6 +94,8 @@ export interface AppConfig {
         blueprints: string;
         reports: string;
         reportsOutput: string;
+        /** Wspólne style raportów; szablon może dołączyć własne przez <link rel="stylesheet">; null - bez */
+        reportCss: string | null;
         schemas: string;
     };
 
@@ -127,6 +131,12 @@ function nonNegativeInt(name: string, fallback: number): number {
     const value = Number(raw);
     if (!Number.isInteger(value) || value < 0) throw new Error(`Config Error: ${name} musi być liczbą całkowitą >= 0. Podano: ${raw}`);
     return value;
+}
+
+/** Ścieżka z domyślną wartością; ustawiona na pusto (ZMIENNA=) - wyłączone */
+function optionalPath(name: string, fallback: string): string | null {
+    const raw = process.env[name];
+    return raw === undefined ? fallback : raw.trim() || null;
 }
 
 function rangeInt(name: string, min: number, max: number, fallback: number): number {
@@ -225,6 +235,7 @@ export function loadConfig(profile: ConfigProfile = 'server'): AppConfig {
                 password: process.env.SMTP_PASSWORD || undefined,
             },
             alertTemplatePath: process.env.ALERT_TEMPLATE_PATH || 'templates/email/alert.html',
+            alertCssPath: optionalPath('ALERT_CSS_PATH', 'templates/email/alert.css'),
         },
         provisioning: {
             inactiveAfterHours: positiveInt('SERIES_INACTIVE_AFTER_HOURS', 168),
@@ -234,6 +245,7 @@ export function loadConfig(profile: ConfigProfile = 'server'): AppConfig {
             blueprints: process.env.BLUEPRINTS_PATH || 'blueprints',
             reports: process.env.REPORTS_PATH || 'reports',
             reportsOutput: process.env.REPORTS_OUTPUT_PATH || 'reports-output',
+            reportCss: optionalPath('REPORT_CSS_PATH', 'templates/report/report.css'),
             schemas: 'schemas',
         },
 

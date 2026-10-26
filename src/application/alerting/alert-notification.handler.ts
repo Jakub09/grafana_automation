@@ -13,6 +13,7 @@ import { createAnalysis } from '../charting/analyses';
 import { ChartService } from '../charting/chart.service';
 import { AlertRecipientResolver, MailSender, TemplateRepository } from '../ports';
 import { AlertSectionView, sectionHtml, STATE_COLORS, stateOf } from './alert-email-html';
+import { Stylesheets } from '../stylesheets';
 
 export interface AlertNotificationOptions {
     templatePath: string;
@@ -54,6 +55,8 @@ export class AlertNotificationHandler {
         private readonly templates: TemplateRepository,
         private readonly mail: MailSender,
         private readonly options: AlertNotificationOptions,
+        /** Style z plików CSS (ALERT_CSS_PATH, <link> w szablonie) wpisywane w style="..." */
+        private readonly stylesheets?: Stylesheets,
     ) {}
 
     public async handle(notification: AlertNotification, taskId: string, progress: DeliveryProgress = {}): Promise<AlertNotificationResult> {
@@ -74,7 +77,10 @@ export class AlertNotificationHandler {
             byRecipients.set(key, [...(byRecipients.get(key) ?? []), section]);
         }
 
-        const template = await this.templates.load(this.options.templatePath);
+        const raw = await this.templates.load(this.options.templatePath);
+        const styled = await this.stylesheets?.prepareOrPlain(this.options.templatePath, raw,
+            error => logger.error(`Style maila z alertem (ALERT_CSS_PATH) - wysyłam bez stylów: ${error.message}`, error));
+        const template = styled?.template ?? raw;
         const result: AlertNotificationResult = { emails: [] };
         let imageNo = 0;
 
@@ -96,7 +102,7 @@ export class AlertNotificationHandler {
             await this.mail.send(createEmailMessage({
                 to: group[0].recipients,
                 subject,
-                html: renderTemplate(template, this.templateValues(group)),
+                html: styled ? styled.style(renderTemplate(template, this.templateValues(group))) : renderTemplate(template, this.templateValues(group)),
                 inlineImages,
             }));
             progress.onSent?.(key);
@@ -174,7 +180,8 @@ export class AlertNotificationHandler {
             if (!dashboard) throw new NotFoundError(`Dashboard ${dashboardUid} nie istnieje`);
             const panel = dashboard.getPanel(panelId);
             section.subtitle = `${dashboard.title} › ${panel.title}`;
-            section.unit = panel.unit;
+            // wartość reguły w jej jednostce (np. % przy panelu w GB); nieznana - bez jednostki zamiast złej
+            section.unit = rule ? rule.valueUnitFor(panel.unit) : panel.unit;
             const spec = ChartService.specFromPanel(panel, TimeRange.lastHours(hours));
             spec.analyses = [...(spec.analyses ?? []), ...this.alertAnalyses(rule, group)];
             const rendered = await this.charts.render(spec, `alert-${dashboardUid}-${panelId}`);

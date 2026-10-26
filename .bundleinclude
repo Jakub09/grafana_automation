@@ -1,0 +1,3 @@
+# Dołączane do archiwum (npm run bundle) mimo .gitignore - konfiguracja trzymana poza gitem,
+# ale potrzebna przy wdrożeniu. Składnia jak w .gitignore; --exclude ma pierwszeństwo.
+blueprints/

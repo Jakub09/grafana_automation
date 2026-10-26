@@ -1,0 +1,44 @@
+/*
+ * Style raportów (REPORT_CSS_PATH) - wspólne dla wszystkich raportów; szablon raportu może dołączyć własny plik:
+ *   <link rel="stylesheet" href="moj-raport.css">   (ścieżka względem szablonu; reguły z niego mają pierwszeństwo)
+ * Przy generowaniu aplikacja przepisuje style do atrybutów style="..." (Outlook pomija klasy i <style>),
+ * a background-color / width komórek tabel także do bgcolor / width. PDF ma własny układ (bez CSS).
+ * Obsługiwane selektory: znacznik, .klasa, #id, ich połączenia i potomek (".a .b"); @media zostaje w <style>.
+ * Wszystkie klasy aplikacji mają prefiks "ga-".
+ */
+
+/* --- Strona i nagłówek (szablony raportów) --- */
+body { margin: 0; padding: 0; background-color: #f3f4f6; }
+.ga-bg { background-color: #f3f4f6; }
+.ga-outer { padding: 24px 8px; }
+.ga-container { background-color: #ffffff; }
+.ga-header { background-color: #1F60C4; color: #ffffff; padding: 16px 24px; font-family: Arial, Helvetica, sans-serif; }
+.ga-header-title { font-size: 20px; font-weight: bold; }
+.ga-header-subtitle { font-size: 13px; margin-top: 4px; }
+.ga-content { padding: 20px 24px; font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.5; color: #111827; }
+.ga-description { margin: 0 0 16px; }
+.ga-heading { font-size: 17px; margin: 24px 0 8px; }
+
+/* --- Wykresy (generowane przez aplikację) --- */
+.ga-section-title { margin: 24px 0 2px; font-family: Arial, Helvetica, sans-serif; font-size: 16px; }
+.ga-section-period { margin: 0 0 8px; font-family: Arial, Helvetica, sans-serif; font-size: 12px; color: #6b7280; }
+.ga-chart-img { display: block; width: 760px; max-width: 100%; height: auto; border: 1px solid #e5e7eb; }
+.ga-no-data { padding: 16px; border: 1px dashed #9ca3af; color: #6b7280; }
+.ga-notes { margin: 4px 0 16px; padding-left: 18px; font-family: Arial, Helvetica, sans-serif; font-size: 13px; color: #374151; }
+.ga-note { margin: 2px 0; }
+
+/* --- Tabele (statystyki, rankingi, prognozy): pierwsza kolumna do lewej, liczby do prawej --- */
+.ga-table { border-collapse: collapse; font-size: 13px; margin: 8px 0 24px; }
+.ga-th { padding: 4px 10px; border-bottom: 1px solid #e5e7eb; text-align: right; background-color: #f3f4f6; }
+.ga-td { padding: 4px 10px; border-bottom: 1px solid #e5e7eb; text-align: right; }
+.ga-text { text-align: left; }
+.ga-table-title { margin: 16px 0 4px; font-family: Arial, Helvetica, sans-serif; font-size: 13px; }
+.ga-table-title-main { font-size: 14px; }
+.ga-forecast-series { margin: 24px 0 6px; font-family: Arial, Helvetica, sans-serif; font-size: 15px; }
+
+/* --- Ramka "Wymaga uwagi" --- */
+.ga-attention { margin: 8px 0 20px; }
+.ga-attention-box { background-color: #FEF2F2; border-left: 4px solid #C4162A; padding: 10px 14px; font-family: Arial, Helvetica, sans-serif; }
+.ga-attention-title { font-size: 15px; font-weight: bold; color: #991B1B; }
+.ga-attention-list { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: #111827; }
+.ga-attention-item { margin: 3px 0; }

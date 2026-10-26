@@ -25,6 +25,7 @@ import { ChartService, ChartSpec, RenderedChart, SeriesSpec } from '../charting/
 import { BlueprintPlans, MailSender, ReportDocument, ReportFiles, ReportWriter, TemplateRepository } from '../ports';
 import { createAnalysis } from '../charting/analyses';
 import { CachedSeries, loadHistory, SeriesHistoryCache } from './series-history';
+import { Stylesheets } from '../stylesheets';
 import {
     attentionHtml, chartImageHtml, noDataHtml, notesHtml, rankingTable, statsTable, statsTableHtml, tableHtml,
 } from './report-html';
@@ -37,6 +38,8 @@ export interface ReportServiceOptions {
     maxConcurrent?: number;
     /** Pamięć podręczna historii prognoz */
     history?: { cache: SeriesHistoryCache; refreshDays: number; fullRefreshDays: number };
+    /** Style z plików CSS (REPORT_CSS_PATH, <link> w szablonie) wpisywane w style="..." */
+    stylesheets?: Stylesheets;
 }
 
 export interface RunReportOptions {
@@ -112,8 +115,6 @@ interface GeneratedRanking {
 const matches = (value: string, patterns?: readonly string[]) => !patterns?.length
     || patterns.some(p => new RegExp(`^${p.split('*').map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`).test(value));
 
-const SECTION_TITLE = 'margin:24px 0 2px;font-family:Arial,Helvetica,sans-serif;font-size:16px;';
-const SECTION_PERIOD = 'margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#6b7280;';
 
 export class ReportService {
     constructor(
@@ -148,6 +149,14 @@ export class ReportService {
         try {
             const definition = await this.get(id);
             const template = await this.templates.load(definition.props.templatePath);
+            // pliki CSS (bazowy i dołączone w szablonie) muszą istnieć
+            if (this.options.stylesheets) {
+                try {
+                    await this.options.stylesheets.prepare(definition.props.templatePath, template);
+                } catch (error) {
+                    errors.push(`Style CSS: ${(error as Error).message}`);
+                }
+            }
 
             errors.push(...conditionalErrors(template));
             for (const placeholder of findPlaceholders(template)) {
@@ -307,9 +316,14 @@ export class ReportService {
         }
 
         // 3. HTML: wersja do zapisu (obrazy osadzane z file://) i do maila (cid:)
-        const template = await this.templates.load(definition.props.templatePath);
-        const htmlFor = (imageSrc: (g: GeneratedChart) => string, forecastSrc: (filePath: string) => string) =>
-            renderTemplate(template, this.templateValues(definition, generated, rankings, forecasts, attention, reportRange, generatedAt, imageSrc, forecastSrc));
+        const raw = await this.templates.load(definition.props.templatePath);
+        const styled = await this.options.stylesheets?.prepareOrPlain(definition.props.templatePath, raw,
+            error => logger.error(`Raport ${definition.id}: style CSS - raport bez stylów: ${error.message}`, error));
+        const template = styled?.template ?? raw;
+        const htmlFor = (imageSrc: (g: GeneratedChart) => string, forecastSrc: (filePath: string) => string) => {
+            const html = renderTemplate(template, this.templateValues(definition, generated, rankings, forecasts, attention, reportRange, generatedAt, imageSrc, forecastSrc));
+            return styled ? styled.style(html) : html;
+        };
 
         // 4. Pliki HTML / PDF
         let files: ReportFiles = {};
@@ -702,7 +716,7 @@ export class ReportService {
         };
         const period = (r: TimeRange) => `${formatDisplayDate(r.from)} – ${formatDisplayDate(r.to)}`;
         const heading = (title: string, p: string) =>
-            `<h3 style="${SECTION_TITLE}">${escapeHtml(title)}</h3><div style="${SECTION_PERIOD}">${escapeHtml(p)}</div>`;
+            `<h3 class="ga-section-title">${escapeHtml(title)}</h3><div class="ga-section-period">${escapeHtml(p)}</div>`;
 
         // Wykresy: {{CHART:id}} itd.; źródło "blueprint" daje kilka wykresów pod jednym id (pełne sekcje)
         const sections: string[] = [];
@@ -743,11 +757,11 @@ export class ReportService {
         // Prognozy: {{FORECAST:id}}, {{FORECASTS}} - tabela zbiorcza, potem wykres, wnioski i tabele najbardziej zagrożonych serii
         const forecastSections: string[] = [];
         const tableBlock = (t: Table, level = 4) =>
-            `<h${level} style="margin:16px 0 4px;font-family:Arial,Helvetica,sans-serif;font-size:${level === 4 ? 14 : 13}px;">${escapeHtml(t.title)}</h${level}>${tableHtml(t, 1)}`;
+            `<h${level} class="ga-table-title${level === 4 ? ' ga-table-title-main' : ''}">${escapeHtml(t.title)}</h${level}>${tableHtml(t, 1)}`;
         for (const f of forecasts) {
             const parts = [heading(f.title, period(f.range)), tableBlock(summaryTable(f.items, f.formatter))];
             for (const d of f.details) {
-                parts.push(`<h4 style="margin:24px 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:15px;">${escapeHtml(d.item.label)}</h4>`,
+                parts.push(`<h4 class="ga-forecast-series">${escapeHtml(d.item.label)}</h4>`,
                     chartImageHtml(forecastSrc(d.chartPath), `${f.title}: ${d.item.label}`),
                     notesHtml(conclusions(d.item, f.formatter)),
                     ...detailTables(d.item, f.formatter).map(t => tableBlock(t, 5)));

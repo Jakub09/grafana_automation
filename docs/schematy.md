@@ -106,6 +106,7 @@ panel. Zawsze go sprawdź i dodaj sekcję `alert`, jeśli schemat ma mieć alert
 | `scope` | `panel` | `panel` daje regułę na każdy panel; **`dashboard` daje jedną regułę wielowymiarową na dashboard** (instancja alertu na każdy panel, [niżej](#jedna-reguła-wielowymiarowa-na-dashboard-scope-dashboard)) |
 | `queries`, `conditionRefId` | – | **własne węzły reguły**: kilka zapytań i wyrażeń ([niżej](#wyrażenia-i-własne-zapytania-w-regułach-alertów)) |
 | `showOnChart` | tak, chyba że jest `queries.alert` / `alert.queries` | linia progu i moment przekroczenia na wykresie w mailu (wyłącz, gdy alert liczy co innego niż panel) |
+| `unit` | – | **jednostka wartości alertu w mailu**, gdy inna niż panelu, np. `"percent"` przy alercie na USED.PER i panelu w GB (zamiast „93,5 GB” jest „93,5%”). Bez niej: jednostka panelu, gdy alert liczy to co panel; przy własnym zapytaniu alertu (`queries.alert`, `alert.queries`) sama liczba. Istniejące reguły zmienia `provision apply --update` |
 
 **Interwał ewaluacji** w Grafanie dotyczy całej grupy reguł (folder + `ruleGroup`), a nie pojedynczej reguły.
 Nowa grupa (utworzona przez `apply`) dostaje go od razu, a zmiana istniejącej wymaga `apply --update` (plan pokazuje

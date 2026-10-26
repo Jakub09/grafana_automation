@@ -195,9 +195,18 @@ export function createHealthChecks(
             critical: false,
             run: async () => {
                 await fs.access(config.email.alertTemplatePath);
+                // style maili i raportów (ALERT_CSS_PATH, REPORT_CSS_PATH) - brak pliku = mail / raport bez stylów
+                const css = [config.email.alertCssPath, config.paths.reportCss].filter((f): f is string => Boolean(f));
+                for (const file of css) {
+                    try {
+                        await fs.access(file);
+                    } catch {
+                        return warn(`brak pliku stylów ${file} (ALERT_CSS_PATH / REPORT_CSS_PATH)`);
+                    }
+                }
                 try {
                     JSON.parse(await fs.readFile(config.email.routingPath, 'utf-8'));
-                    return ok(`${config.email.alertTemplatePath}, ${config.email.routingPath}`);
+                    return ok([config.email.alertTemplatePath, ...css, config.email.routingPath].join(', '));
                 } catch (error) {
                     return warn(`${config.email.routingPath}: ${(error as Error).message} - alerty pójdą do EMAIL_ALERT_RECIPIENT`);
                 }

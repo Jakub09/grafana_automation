@@ -14,6 +14,7 @@ export interface PlannedAlert {
     title: string;
     summary: string;
     showOnChart: boolean;
+    valueUnit?: string;
 }
 
 export interface PlannedPanel {
@@ -159,6 +160,7 @@ export function planProvisioning(tree: SchemaTree, blueprint: Blueprint, datasou
                     title: `[${severity}] ${title}`,
                     summary: `${title}: ${condition.reducer} ${condition.evaluator === 'gt' ? '>' : '<'} ${condition.threshold}`,
                     showOnChart: blueprint.alertShownOnChart,
+                    ...(alert.unit ? { valueUnit: alert.unit } : {}),
                 },
             };
         }),
@@ -182,6 +184,7 @@ function withDashboardAlert(blueprint: Blueprint, dashboard: string, planned: Pl
             summary: `${planned.title}: ${condition.reducer} ${condition.evaluator === 'gt' ? '>' : '<'} ${condition.threshold} `
                 + `(każdy ${blueprint.grouping.panelTag})`,
             showOnChart: blueprint.alertShownOnChart,
+            ...(alert.unit ? { valueUnit: alert.unit } : {}),
             panelLabel: blueprint.grouping.panelTag,
             panelTitlePattern: blueprint.panelTitlePatternFor(dashboard),
             // tytuły reguł paneli (scope "panel") - przy przejściu na regułę dashboardu są usuwane z --update

@@ -22,15 +22,15 @@ const grafanaWebhookDoc = z.object({
     externalURL: z.string().optional(),
     alerts: z.array(z.object({
         status: z.string(),
-        labels: z.record(z.string()),
-        annotations: z.record(z.string()).optional(),
+        labels: z.record(z.string(), z.string()),
+        annotations: z.record(z.string(), z.string()).optional(),
         startsAt: z.string(),
         endsAt: z.string(),
         generatorURL: z.string(),
         silenceURL: z.string().optional(),
         dashboardURL: z.string().optional(),
         panelURL: z.string().optional(),
-        values: z.record(z.number()).nullable().optional(),
+        values: z.record(z.string(), z.number()).nullable().optional(),
     }).passthrough()),
 }).passthrough();
 

@@ -145,7 +145,7 @@ export function diffPanel(
 export const SUMMARY_FIELDS = PANEL_FIELDS;
 
 const RULE_FIELDS = [
-    'title', 'ruleGroup', 'query', 'nodes', 'conditionRefId', 'lookbackSeconds', 'pendingPeriod', 'labels', 'summary', 'receiver', 'notification', 'showOnChart', 'panelLabel', 'panelTitlePattern',
+    'title', 'ruleGroup', 'query', 'nodes', 'conditionRefId', 'lookbackSeconds', 'pendingPeriod', 'labels', 'summary', 'receiver', 'notification', 'showOnChart', 'valueUnit', 'panelLabel', 'panelTitlePattern',
 ] as const;
 
 /** Różnice między istniejącą regułą a regułą wyliczoną z blueprintu */

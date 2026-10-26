@@ -171,12 +171,12 @@ const reportForecast = z.object({
             .describe('Próg nie niżej niż mediana + tyle odpornych odchyleń standardowych (ponad typową zmiennością)'),
         maxJumpFactor: z.number().min(1).max(100).default(3)
             .describe('Skok w symulacji co najwyżej tyle razy większy od największego zaobserwowanego (ogranicza ekstrapolację ogona GPD)'),
-    }).strict().default({}),
+    }).strict().prefault({}),
     backtest: z.object({
         enabled: z.boolean().default(true),
         origins: z.number().int().min(1).max(12).default(5).describe('Liczba okien walidacji'),
         simulations: z.number().int().min(50).max(5000).default(300),
-    }).strict().default({}),
+    }).strict().prefault({}),
     maxGapDays: z.number().int().min(0).max(60).default(7).describe('Luki do tylu dni są uzupełniane interpolacją'),
     cache: z.boolean().default(true)
         .describe('Historia z pamięci podręcznej: z InfluxDB pobierane są tylko ostatnie dni (REPORT_CACHE_REFRESH_DAYS), całość co REPORT_CACHE_FULL_REFRESH_DAYS'),
@@ -208,8 +208,8 @@ export const reportFileSchema = z.object({
         pdf: z.object({
             format: z.enum(['A4', 'A3', 'Letter']).default('A4'),
             landscape: z.boolean().default(false),
-        }).strict().default({}),
-    }).strict().default({}),
+        }).strict().prefault({}),
+    }).strict().prefault({}),
     email: z.object({
         enabled: z.boolean().default(true).describe('Wysyłka e-mailem przy uruchomieniu'),
         recipients: z.array(z.string()).default([]),
@@ -218,7 +218,7 @@ export const reportFileSchema = z.object({
             .describe('Raport w PDF jako załącznik maila (domyślnie tak; PDF powstaje także wtedy, gdy nie ma go w output.formats)'),
         onlyIfAttention: z.boolean().default(false)
             .describe('Wyślij tylko, gdy są pozycje "wymaga uwagi" (pliki powstają zawsze)'),
-    }).strict().default({}),
+    }).strict().prefault({}),
 }).strict().refine(r => r.charts.length + r.rankings.length + r.forecasts.length > 0, {
     message: 'Raport musi mieć co najmniej jeden wykres, ranking albo prognozę',
 });
@@ -277,11 +277,11 @@ export const blueprintFileSchema = z.object({
         panelTag: z.string().min(1).describe('Tag wyznaczający panel'),
         seriesTag: z.string().min(1).optional().describe('Tag wyznaczający serię na panelu'),
     }).strict(),
-    filters: z.record(tagFilter).default({}).describe('Filtry wartości tagów, np. { "SYSTEM": { "exclude": ["TEST*"] } }'),
+    filters: z.record(z.string(), tagFilter).default({}).describe('Filtry wartości tagów, np. { "SYSTEM": { "exclude": ["TEST*"] } }'),
     queries: z.object({
         panel: z.string().optional().describe('Własny szablon zapytania serii panelu'),
         alert: z.string().optional().describe('Własny szablon zapytania alertu'),
-    }).strict().default({})
+    }).strict().prefault({})
         .describe('Znaczniki: {measurement} {field} {aggregation} {dashboard} {panel} {series} {where} {interval}. '
             + 'Zapytanie panelu musi zawierać $timeFilter i GROUP BY time($__interval).'),
     minInterval: interval.optional()
@@ -296,7 +296,7 @@ export const blueprintFileSchema = z.object({
         .describe('Grafana "Connect null values" w panelach i podsumowaniu: true - Always, false - Never, '
             + '"1h" - Threshold (łączy przerwy krótsze niż podany czas). Bez tego klucza - ustawienie z Grafany bez zmian.'),
     layout: z.object({
-        panelsPerRow: z.union([1, 2, 3, 4, 6, 8, 12].map(n => z.literal(n)) as unknown as [z.ZodLiteral<number>, z.ZodLiteral<number>])
+        panelsPerRow: z.literal([1, 2, 3, 4, 6, 8, 12])
             .default(2).describe('Paneli w wierszu (dzielnik 24: 1, 2, 3, 4, 6, 8, 12)'),
         panelHeight: z.number().int().min(3).max(30).default(8).describe('Wysokość panelu w siatce Grafany (1 = ok. 30 px)'),
     }).strict().optional()
@@ -320,7 +320,7 @@ export const blueprintFileSchema = z.object({
         .describe('Seria bez danych dłużej niż tyle godzin jest nieaktywna (domyślnie SERIES_INACTIVE_AFTER_HOURS)'),
     summaryPanel: z.object({
         title: z.string().default('{dashboard} - zajętość [%]').describe('Tytuł; wzorce: {measurement} {dashboard}'),
-        filter: z.record(z.string()).default({})
+        filter: z.record(z.string(), z.string()).default({})
             .describe('Warunki tagów wybierające serie podsumowania, np. { "MYTYPE": "3" } - seria z procentem zajętości'),
         field: z.string().optional().describe('Pole (domyślnie pierwsze pole blueprintu)'),
         aggregation: z.enum(['mean', 'max', 'min', 'last', 'sum']).optional(),
@@ -344,6 +344,9 @@ export const blueprintFileSchema = z.object({
         field: z.string().optional().describe('Pole alertu (domyślnie pierwsze pole)'),
         showOnChart: z.boolean().optional()
             .describe('Linia progu i moment przekroczenia na wykresie w mailu; domyślnie tak, chyba że jest queries.alert (np. procent przy panelu w GB)'),
+        unit: z.string().optional()
+            .describe('Jednostka wartości alertu w mailu, gdy inna niż panelu, np. "percent" przy alercie na USED.PER i panelu w GB. '
+                + 'Bez niej: jednostka panelu, gdy alert liczy to co panel; przy własnym zapytaniu alertu - sama liczba'),
         pendingPeriod: duration.default('5m').describe('Jak długo warunek musi trwać, zanim alert się odpali'),
         lookbackSeconds: z.number().int().positive().default(3600),
         interval: duration.default('5m'),
@@ -351,7 +354,7 @@ export const blueprintFileSchema = z.object({
             .describe('Grupa reguł w Grafanie; "{dashboard}" daje grupę na dashboard (np. "mf-storage-{dashboard}") - '
                 + 'Grafana rozkłada ewaluację grup w czasie, więc przy setkach reguł to odciąża bazę'),
         severity: z.string().default('warning'),
-        labels: z.record(z.string()).default({}),
+        labels: z.record(z.string(), z.string()).default({}),
         receiver: z.string().optional()
             .describe('Contact point Grafany, do którego reguły wysyłają powiadomienia (z pominięciem polityki powiadomień); '
                 + 'bez niego - wg polityki powiadomień'),

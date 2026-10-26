@@ -96,6 +96,7 @@ export class JsonBlueprintRepository implements BlueprintRepository {
                 condition: { threshold: alert.threshold, evaluator: alert.evaluator, reducer: alert.reducer },
                 field: alert.field,
                 showOnChart: alert.showOnChart,
+                unit: alert.unit,
                 pendingPeriod: alert.pendingPeriod,
                 lookbackSeconds: alert.lookbackSeconds,
                 interval: alert.interval,

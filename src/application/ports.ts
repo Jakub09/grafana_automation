@@ -26,6 +26,14 @@ export interface TemplateRepository {
     load(templatePath: string): Promise<string>;
 }
 
+/**
+ * Przepisuje style CSS do atrybutów style="..." elementów (CSS inlining) - klienci poczty, zwłaszcza Outlook,
+ * pomijają klasy i <style>. Reguły @media zostają w <style> (dla klientów, które je obsługują).
+ */
+export interface HtmlStyler {
+    inline(html: string, css: string): string;
+}
+
 export interface ReportFiles {
     html?: string;
     pdf?: string;

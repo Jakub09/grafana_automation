@@ -8,7 +8,8 @@
  *   node grafana-automation.bundle.js [katalog-docelowy] [--force] [--list] [--verify]
  *
  * Pomijane jest to, co w .gitignore (node_modules, dist, .env, logi...) i w .bundleignore (środowisko dev na
- * kontenerach, testy e2e), a zawsze: .git i samo archiwum. W czystym archiwum package.json nie ma skryptów
+ * kontenerach, testy e2e), a zawsze: .git i samo archiwum. .bundleinclude - wzorce dołączane mimo .gitignore
+ * (np. blueprints/ - konfiguracja poza gitem, ale w archiwum do wdrożenia); działa także z --full. W czystym archiwum package.json nie ma skryptów
  * odwołujących się do pominiętych plików, a z dokumentacji (*.md) usuwane są bloki
  * <!-- bundle:dev --> ... <!-- /bundle:dev -->. --full pakuje wszystko bez tych zmian.
  * Pliki zapisywane są binarnie (dowolny typ), z uprawnieniami (np. wykonywalność) i sumą SHA-256.
@@ -87,6 +88,8 @@ const ignoreRules = [
     ...['.git/', '*.bundle.js'].map(compilePattern),
     ...loadPatterns(path.join(root, '.gitignore')),
     ...bundleRules,
+    // pliki poza gitem, ale potrzebne we wdrożeniu (np. blueprints/) - także w pełnej kopii
+    ...loadPatterns(path.join(root, '.bundleinclude')).map(r => ({ ...r, negate: !r.negate })),
     ...args.exclude.map(compilePattern),
     ...args.include.map(p => compilePattern(`!${p}`)),
 ];

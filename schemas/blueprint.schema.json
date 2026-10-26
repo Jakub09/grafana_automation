@@ -1,4 +1,5 @@
 {
+  "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
     "$schema": {
@@ -13,28 +14,29 @@
       "description": "Pomiar InfluxDB"
     },
     "database": {
-      "type": "string",
-      "description": "Baza InfluxDB (domyślnie INFLUXDB_DATABASE)"
+      "description": "Baza InfluxDB (domyślnie INFLUXDB_DATABASE)",
+      "type": "string"
     },
     "datasourceUid": {
-      "type": "string",
-      "description": "Źródło danych Grafany dla paneli i alertów (domyślnie INFLUXDB_DATASOURCE_UID)"
+      "description": "Źródło danych Grafany dla paneli i alertów (domyślnie INFLUXDB_DATASOURCE_UID)",
+      "type": "string"
     },
     "field": {
+      "description": "Pole z wartością",
       "type": "string",
-      "minLength": 1,
-      "description": "Pole z wartością"
+      "minLength": 1
     },
     "fields": {
+      "description": "Kilka pól - bez grouping.seriesTag każde pole to osobna seria na panelu",
+      "minItems": 1,
       "type": "array",
       "items": {
         "type": "string",
         "minLength": 1
-      },
-      "minItems": 1,
-      "description": "Kilka pól - bez grouping.seriesTag każde pole to osobna seria na panelu"
+      }
     },
     "aggregation": {
+      "default": "mean",
       "type": "string",
       "enum": [
         "mean",
@@ -42,16 +44,15 @@
         "min",
         "last",
         "sum"
-      ],
-      "default": "mean"
+      ]
     },
     "grouping": {
       "type": "object",
       "properties": {
         "dashboardTag": {
+          "description": "Tag wyznaczający dashboard; bez niego - jeden wspólny dashboard",
           "type": "string",
-          "minLength": 1,
-          "description": "Tag wyznaczający dashboard; bez niego - jeden wspólny dashboard"
+          "minLength": 1
         },
         "panelTag": {
           "type": "string",
@@ -59,9 +60,9 @@
           "description": "Tag wyznaczający panel"
         },
         "seriesTag": {
+          "description": "Tag wyznaczający serię na panelu",
           "type": "string",
-          "minLength": 1,
-          "description": "Tag wyznaczający serię na panelu"
+          "minLength": 1
         }
       },
       "required": [
@@ -70,68 +71,72 @@
       "additionalProperties": false
     },
     "filters": {
+      "default": {},
+      "description": "Filtry wartości tagów, np. { \"SYSTEM\": { \"exclude\": [\"TEST*\"] } }",
       "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
       "additionalProperties": {
         "type": "object",
         "properties": {
           "include": {
+            "description": "Tylko te wartości (wzorce z *, np. \"LPAR*\")",
             "type": "array",
             "items": {
               "type": "string"
-            },
-            "description": "Tylko te wartości (wzorce z *, np. \"LPAR*\")"
+            }
           },
           "exclude": {
+            "description": "Pomiń te wartości (wzorce z *, np. \"TEST*\")",
             "type": "array",
             "items": {
               "type": "string"
-            },
-            "description": "Pomiń te wartości (wzorce z *, np. \"TEST*\")"
+            }
           }
         },
         "additionalProperties": false
-      },
-      "default": {},
-      "description": "Filtry wartości tagów, np. { \"SYSTEM\": { \"exclude\": [\"TEST*\"] } }"
+      }
     },
     "queries": {
+      "description": "Znaczniki: {measurement} {field} {aggregation} {dashboard} {panel} {series} {where} {interval}. Zapytanie panelu musi zawierać $timeFilter i GROUP BY time($__interval).",
+      "default": {},
       "type": "object",
       "properties": {
         "panel": {
-          "type": "string",
-          "description": "Własny szablon zapytania serii panelu"
+          "description": "Własny szablon zapytania serii panelu",
+          "type": "string"
         },
         "alert": {
-          "type": "string",
-          "description": "Własny szablon zapytania alertu"
+          "description": "Własny szablon zapytania alertu",
+          "type": "string"
         }
       },
-      "additionalProperties": false,
-      "default": {},
-      "description": "Znaczniki: {measurement} {field} {aggregation} {dashboard} {panel} {series} {where} {interval}. Zapytanie panelu musi zawierać $timeFilter i GROUP BY time($__interval)."
+      "additionalProperties": false
     },
     "minInterval": {
+      "description": "Grafana \"Min interval\" paneli i podsumowania: najmniejszy $__interval, np. \"1d\" przy danych dziennych - zapytania zwracają punkt na dzień zamiast setek pustych kubełków. Istniejące panele - provision apply --update.",
       "type": "string",
-      "pattern": "^\\d+(s|m|h|d|w)$",
-      "description": "Grafana \"Min interval\" paneli i podsumowania: najmniejszy $__interval, np. \"1d\" przy danych dziennych - zapytania zwracają punkt na dzień zamiast setek pustych kubełków. Istniejące panele - provision apply --update."
+      "pattern": "^\\d+(s|m|h|d|w)$"
     },
     "dashboard": {
+      "description": "Ustawienia dashboardów; istniejące - provision apply --update",
       "type": "object",
       "properties": {
         "refresh": {
+          "description": "Automatyczne odświeżanie dashboardu (\"\" - wyłączone; domyślnie 5m). Przy danych dziennych: \"\" albo \"1h\"",
           "type": "string",
-          "pattern": "^(\\d+[smhd])?$",
-          "description": "Automatyczne odświeżanie dashboardu (\"\" - wyłączone; domyślnie 5m). Przy danych dziennych: \"\" albo \"1h\""
+          "pattern": "^(\\d+[smhd])?$"
         },
         "timeFrom": {
-          "type": "string",
-          "description": "Domyślny zakres czasu, np. \"now-30d\" (domyślnie now-7d)"
+          "description": "Domyślny zakres czasu, np. \"now-30d\" (domyślnie now-7d)",
+          "type": "string"
         }
       },
-      "additionalProperties": false,
-      "description": "Ustawienia dashboardów; istniejące - provision apply --update"
+      "additionalProperties": false
     },
     "connectNulls": {
+      "description": "Grafana \"Connect null values\" w panelach i podsumowaniu: true - Always, false - Never, \"1h\" - Threshold (łączy przerwy krótsze niż podany czas). Bez tego klucza - ustawienie z Grafany bez zmian.",
       "anyOf": [
         {
           "type": "boolean"
@@ -140,13 +145,15 @@
           "type": "string",
           "pattern": "^\\d+[smhd]$"
         }
-      ],
-      "description": "Grafana \"Connect null values\" w panelach i podsumowaniu: true - Always, false - Never, \"1h\" - Threshold (łączy przerwy krótsze niż podany czas). Bez tego klucza - ustawienie z Grafany bez zmian."
+      ]
     },
     "layout": {
+      "description": "Układ paneli na dashboardzie; panel podsumowania jest zawsze na całą szerokość na górze. Z \"provision apply --update\" także istniejące dashboardy są przestawiane.",
       "type": "object",
       "properties": {
         "panelsPerRow": {
+          "default": 2,
+          "description": "Paneli w wierszu (dzielnik 24: 1, 2, 3, 4, 6, 8, 12)",
           "type": "number",
           "enum": [
             1,
@@ -156,45 +163,44 @@
             6,
             8,
             12
-          ],
-          "default": 2,
-          "description": "Paneli w wierszu (dzielnik 24: 1, 2, 3, 4, 6, 8, 12)"
+          ]
         },
         "panelHeight": {
+          "default": 8,
+          "description": "Wysokość panelu w siatce Grafany (1 = ok. 30 px)",
           "type": "integer",
           "minimum": 3,
-          "maximum": 30,
-          "default": 8,
-          "description": "Wysokość panelu w siatce Grafany (1 = ok. 30 px)"
+          "maximum": 30
         }
       },
-      "additionalProperties": false,
-      "description": "Układ paneli na dashboardzie; panel podsumowania jest zawsze na całą szerokość na górze. Z \"provision apply --update\" także istniejące dashboardy są przestawiane."
+      "additionalProperties": false
     },
     "panelQueries": {
+      "description": "Własna lista zapytań każdego panelu ZAMIAST serii generowanych z grouping.seriesTag / pól. Zapytania InfluxDB (\"query\") i wyrażenia Grafany (\"expression\": \"$A / $B\"); znaczniki jak w \"queries\".",
+      "minItems": 1,
       "type": "array",
       "items": {
         "type": "object",
         "properties": {
           "refId": {
+            "description": "Identyfikator zapytania - wyrażenia odwołują się do niego ($A, $B)",
             "type": "string",
-            "pattern": "^[A-Z][A-Z0-9_]*$",
-            "description": "Identyfikator zapytania - wyrażenia odwołują się do niego ($A, $B)"
+            "pattern": "^[A-Z][A-Z0-9_]*$"
           },
           "alias": {
+            "description": "Nazwa serii w legendzie; wzorce {dashboard} {panel}",
             "type": "string",
-            "minLength": 1,
-            "description": "Nazwa serii w legendzie; wzorce {dashboard} {panel}"
+            "minLength": 1
           },
           "query": {
+            "description": "Zapytanie InfluxQL; znaczniki jak w \"queries\" ({where} = dashboard + panel + filtry), makra $timeFilter i $__interval",
             "type": "string",
-            "minLength": 1,
-            "description": "Zapytanie InfluxQL; znaczniki jak w \"queries\" ({where} = dashboard + panel + filtry), makra $timeFilter i $__interval"
+            "minLength": 1
           },
           "expression": {
+            "description": "Wyrażenie Grafany (Server Side Expression \"Math\"), np. \"$A / $B\", \"($A - $B) / 1024\", \"$A / $B * 100\"",
             "type": "string",
-            "minLength": 1,
-            "description": "Wyrażenie Grafany (Server Side Expression \"Math\"), np. \"$A / $B\", \"($A - $B) / 1024\", \"$A / $B * 100\""
+            "minLength": 1
           },
           "threshold": {
             "type": "object",
@@ -205,24 +211,23 @@
                 "description": "Zapytanie wejściowe, np. \"B\""
               },
               "evaluator": {
+                "default": "gt",
+                "description": "gt - is above, lt - is below, within_range - is within range, outside_range - is outside range",
                 "type": "string",
                 "enum": [
                   "gt",
                   "lt",
                   "within_range",
                   "outside_range"
-                ],
-                "default": "gt",
-                "description": "gt - is above, lt - is below, within_range - is within range, outside_range - is outside range"
+                ]
               },
               "value": {
-                "type": "number",
-                "description": "Próg dla gt / lt, np. 90"
+                "description": "Próg dla gt / lt, np. 90",
+                "type": "number"
               },
               "range": {
+                "description": "Zakres [od, do] dla within_range / outside_range",
                 "type": "array",
-                "minItems": 2,
-                "maxItems": 2,
                 "items": [
                   {
                     "type": "number"
@@ -231,7 +236,9 @@
                     "type": "number"
                   }
                 ],
-                "description": "Zakres [od, do] dla within_range / outside_range"
+                "additionalItems": false,
+                "minItems": 2,
+                "maxItems": 2
               }
             },
             "required": [
@@ -241,52 +248,51 @@
             "description": "Wyrażenie Grafany \"Threshold\": 1 gdy warunek spełniony, 0 gdy nie (dla każdego punktu), np. { \"input\": \"B\", \"evaluator\": \"gt\", \"value\": 90 }"
           },
           "color": {
-            "type": "string",
-            "description": "Kolor: nazwa z Grafany (red, orange...) lub #RRGGBB"
+            "description": "Kolor: nazwa z Grafany (red, orange...) lub #RRGGBB",
+            "type": "string"
           },
           "dashed": {
-            "type": "boolean",
             "default": false,
-            "description": "Linia przerywana bez wypełnienia"
+            "description": "Linia przerywana bez wypełnienia",
+            "type": "boolean"
           },
           "unit": {
-            "type": "string",
-            "description": "Jednostka tej serii, gdy inna niż panelu (np. \"percentunit\" dla $A / $B) - rysowana na prawej osi"
+            "description": "Jednostka tej serii, gdy inna niż panelu (np. \"percentunit\" dla $A / $B) - rysowana na prawej osi",
+            "type": "string"
           },
           "hidden": {
-            "type": "boolean",
-            "description": "Ukryte (Grafana: ikona oka, \"hide\"): zapytanie, wyrażenie albo próg liczone, ale nierysowane - np. składnik wyrażenia $A / $B. Zmianę w istniejących panelach (także odkrycie: false albo usunięcie klucza) wprowadza --update"
+            "description": "Ukryte (Grafana: ikona oka, \"hide\"): zapytanie, wyrażenie albo próg liczone, ale nierysowane - np. składnik wyrażenia $A / $B. Zmianę w istniejących panelach (także odkrycie: false albo usunięcie klucza) wprowadza --update",
+            "type": "boolean"
           }
         },
         "additionalProperties": false
-      },
-      "minItems": 1,
-      "description": "Własna lista zapytań każdego panelu ZAMIAST serii generowanych z grouping.seriesTag / pól. Zapytania InfluxDB (\"query\") i wyrażenia Grafany (\"expression\": \"$A / $B\"); znaczniki jak w \"queries\"."
+      }
     },
     "extraQueries": {
+      "description": "Dodatkowe zapytania w każdym panelu, po seriach - np. próg liczony z pojemności (90% TOTAL.GB) albo wyrażenie z serii panelu (\"expression\": \"$B / $A\")",
       "type": "array",
       "items": {
         "type": "object",
         "properties": {
           "refId": {
+            "description": "Identyfikator zapytania - wyrażenia odwołują się do niego ($A, $B)",
             "type": "string",
-            "pattern": "^[A-Z][A-Z0-9_]*$",
-            "description": "Identyfikator zapytania - wyrażenia odwołują się do niego ($A, $B)"
+            "pattern": "^[A-Z][A-Z0-9_]*$"
           },
           "alias": {
+            "description": "Nazwa serii w legendzie; wzorce {dashboard} {panel}",
             "type": "string",
-            "minLength": 1,
-            "description": "Nazwa serii w legendzie; wzorce {dashboard} {panel}"
+            "minLength": 1
           },
           "query": {
+            "description": "Zapytanie InfluxQL; znaczniki jak w \"queries\" ({where} = dashboard + panel + filtry), makra $timeFilter i $__interval",
             "type": "string",
-            "minLength": 1,
-            "description": "Zapytanie InfluxQL; znaczniki jak w \"queries\" ({where} = dashboard + panel + filtry), makra $timeFilter i $__interval"
+            "minLength": 1
           },
           "expression": {
+            "description": "Wyrażenie Grafany (Server Side Expression \"Math\"), np. \"$A / $B\", \"($A - $B) / 1024\", \"$A / $B * 100\"",
             "type": "string",
-            "minLength": 1,
-            "description": "Wyrażenie Grafany (Server Side Expression \"Math\"), np. \"$A / $B\", \"($A - $B) / 1024\", \"$A / $B * 100\""
+            "minLength": 1
           },
           "threshold": {
             "type": "object",
@@ -297,24 +303,23 @@
                 "description": "Zapytanie wejściowe, np. \"B\""
               },
               "evaluator": {
+                "default": "gt",
+                "description": "gt - is above, lt - is below, within_range - is within range, outside_range - is outside range",
                 "type": "string",
                 "enum": [
                   "gt",
                   "lt",
                   "within_range",
                   "outside_range"
-                ],
-                "default": "gt",
-                "description": "gt - is above, lt - is below, within_range - is within range, outside_range - is outside range"
+                ]
               },
               "value": {
-                "type": "number",
-                "description": "Próg dla gt / lt, np. 90"
+                "description": "Próg dla gt / lt, np. 90",
+                "type": "number"
               },
               "range": {
+                "description": "Zakres [od, do] dla within_range / outside_range",
                 "type": "array",
-                "minItems": 2,
-                "maxItems": 2,
                 "items": [
                   {
                     "type": "number"
@@ -323,7 +328,9 @@
                     "type": "number"
                   }
                 ],
-                "description": "Zakres [od, do] dla within_range / outside_range"
+                "additionalItems": false,
+                "minItems": 2,
+                "maxItems": 2
               }
             },
             "required": [
@@ -333,86 +340,89 @@
             "description": "Wyrażenie Grafany \"Threshold\": 1 gdy warunek spełniony, 0 gdy nie (dla każdego punktu), np. { \"input\": \"B\", \"evaluator\": \"gt\", \"value\": 90 }"
           },
           "color": {
-            "type": "string",
-            "description": "Kolor: nazwa z Grafany (red, orange...) lub #RRGGBB"
+            "description": "Kolor: nazwa z Grafany (red, orange...) lub #RRGGBB",
+            "type": "string"
           },
           "dashed": {
-            "type": "boolean",
             "default": true,
-            "description": "Linia przerywana bez wypełnienia"
+            "description": "Linia przerywana bez wypełnienia",
+            "type": "boolean"
           },
           "unit": {
-            "type": "string",
-            "description": "Jednostka tej serii, gdy inna niż panelu (np. \"percentunit\" dla $A / $B) - rysowana na prawej osi"
+            "description": "Jednostka tej serii, gdy inna niż panelu (np. \"percentunit\" dla $A / $B) - rysowana na prawej osi",
+            "type": "string"
           },
           "hidden": {
-            "type": "boolean",
-            "description": "Ukryte (Grafana: ikona oka, \"hide\"): zapytanie, wyrażenie albo próg liczone, ale nierysowane - np. składnik wyrażenia $A / $B. Zmianę w istniejących panelach (także odkrycie: false albo usunięcie klucza) wprowadza --update"
+            "description": "Ukryte (Grafana: ikona oka, \"hide\"): zapytanie, wyrażenie albo próg liczone, ale nierysowane - np. składnik wyrażenia $A / $B. Zmianę w istniejących panelach (także odkrycie: false albo usunięcie klucza) wprowadza --update",
+            "type": "boolean"
           }
         },
         "additionalProperties": false
-      },
-      "description": "Dodatkowe zapytania w każdym panelu, po seriach - np. próg liczony z pojemności (90% TOTAL.GB) albo wyrażenie z serii panelu (\"expression\": \"$B / $A\")"
+      }
     },
     "folderUid": {
-      "type": "string",
-      "description": "Folder Grafany (domyślnie GRAFANA_FOLDER_UID)"
+      "description": "Folder Grafany (domyślnie GRAFANA_FOLDER_UID)",
+      "type": "string"
     },
     "dashboardTitle": {
-      "type": "string",
       "default": "{dashboard} - {measurement}",
-      "description": "Wzorce: {measurement} {dashboard}"
+      "description": "Wzorce: {measurement} {dashboard}",
+      "type": "string"
     },
     "panelTitle": {
-      "type": "string",
       "default": "{dashboard} / {panel}",
-      "description": "Wzorce: {measurement} {dashboard} {panel}"
+      "description": "Wzorce: {measurement} {dashboard} {panel}",
+      "type": "string"
     },
     "seriesAlias": {
-      "type": "string",
       "default": "{panel} {series}",
-      "description": "Wzorce: {measurement} {dashboard} {panel} {series}"
+      "description": "Wzorce: {measurement} {dashboard} {panel} {series}",
+      "type": "string"
     },
     "unit": {
-      "type": "string",
-      "description": "Jednostka Grafany, np. \"decgbytes\", \"percent\""
+      "description": "Jednostka Grafany, np. \"decgbytes\", \"percent\"",
+      "type": "string"
     },
     "axisLabel": {
       "type": "string"
     },
     "tags": {
+      "default": [
+        "auto-generated"
+      ],
       "type": "array",
       "items": {
         "type": "string"
-      },
-      "default": [
-        "auto-generated"
-      ]
+      }
     },
     "inactiveAfterHours": {
+      "description": "Seria bez danych dłużej niż tyle godzin jest nieaktywna (domyślnie SERIES_INACTIVE_AFTER_HOURS)",
       "type": "number",
-      "exclusiveMinimum": 0,
-      "description": "Seria bez danych dłużej niż tyle godzin jest nieaktywna (domyślnie SERIES_INACTIVE_AFTER_HOURS)"
+      "exclusiveMinimum": 0
     },
     "summaryPanel": {
+      "description": "Panel na samej górze każdego dashboardu z seriami wszystkich paneli (np. procent zajętości wszystkich SG)",
       "type": "object",
       "properties": {
         "title": {
-          "type": "string",
           "default": "{dashboard} - zajętość [%]",
-          "description": "Tytuł; wzorce: {measurement} {dashboard}"
+          "description": "Tytuł; wzorce: {measurement} {dashboard}",
+          "type": "string"
         },
         "filter": {
+          "default": {},
+          "description": "Warunki tagów wybierające serie podsumowania, np. { \"MYTYPE\": \"3\" } - seria z procentem zajętości",
           "type": "object",
-          "additionalProperties": {
+          "propertyNames": {
             "type": "string"
           },
-          "default": {},
-          "description": "Warunki tagów wybierające serie podsumowania, np. { \"MYTYPE\": \"3\" } - seria z procentem zajętości"
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "field": {
-          "type": "string",
-          "description": "Pole (domyślnie pierwsze pole blueprintu)"
+          "description": "Pole (domyślnie pierwsze pole blueprintu)",
+          "type": "string"
         },
         "aggregation": {
           "type": "string",
@@ -425,29 +435,40 @@
           ]
         },
         "query": {
-          "type": "string",
-          "description": "Własne zapytanie zamiast generowanego; {where} = dashboard + filter, wynik musi mieć GROUP BY tag panelu"
+          "description": "Własne zapytanie zamiast generowanego; {where} = dashboard + filter, wynik musi mieć GROUP BY tag panelu",
+          "type": "string"
         },
         "alias": {
-          "type": "string",
-          "description": "Nazwa serii w legendzie (domyślnie $tag_<panelTag>, np. nazwa SG)"
+          "description": "Nazwa serii w legendzie (domyślnie $tag_<panelTag>, np. nazwa SG)",
+          "type": "string"
         },
         "unit": {
-          "type": "string",
-          "default": "percent"
+          "default": "percent",
+          "type": "string"
         },
         "axisLabel": {
           "type": "string"
         },
         "min": {
-          "type": "number",
-          "default": 0
+          "default": 0,
+          "type": "number"
         },
         "max": {
-          "type": "number",
-          "default": 100
+          "default": 100,
+          "type": "number"
         },
         "thresholds": {
+          "default": [
+            {
+              "value": 80,
+              "color": "orange"
+            },
+            {
+              "value": 90,
+              "color": "red"
+            }
+          ],
+          "description": "Linie progów na wykresie",
           "type": "array",
           "items": {
             "type": "object",
@@ -464,29 +485,17 @@
               "color"
             ],
             "additionalProperties": false
-          },
-          "default": [
-            {
-              "value": 80,
-              "color": "orange"
-            },
-            {
-              "value": 90,
-              "color": "red"
-            }
-          ],
-          "description": "Linie progów na wykresie"
+          }
         },
         "height": {
+          "default": 9,
+          "description": "Wysokość panelu w siatce Grafany",
           "type": "integer",
           "minimum": 4,
-          "maximum": 30,
-          "default": 9,
-          "description": "Wysokość panelu w siatce Grafany"
+          "maximum": 30
         }
       },
-      "additionalProperties": false,
-      "description": "Panel na samej górze każdego dashboardu z seriami wszystkich paneli (np. procent zajętości wszystkich SG)"
+      "additionalProperties": false
     },
     "alert": {
       "type": "object",
@@ -495,15 +504,16 @@
           "type": "number"
         },
         "evaluator": {
+          "default": "gt",
+          "description": "gt: alert powyżej progu, lt: poniżej",
           "type": "string",
           "enum": [
             "gt",
             "lt"
-          ],
-          "default": "gt",
-          "description": "gt: alert powyżej progu, lt: poniżej"
+          ]
         },
         "reducer": {
+          "default": "last",
           "type": "string",
           "enum": [
             "last",
@@ -512,32 +522,36 @@
             "min",
             "sum",
             "count"
-          ],
-          "default": "last"
+          ]
         },
         "field": {
-          "type": "string",
-          "description": "Pole alertu (domyślnie pierwsze pole)"
+          "description": "Pole alertu (domyślnie pierwsze pole)",
+          "type": "string"
         },
         "showOnChart": {
-          "type": "boolean",
-          "description": "Linia progu i moment przekroczenia na wykresie w mailu; domyślnie tak, chyba że jest queries.alert (np. procent przy panelu w GB)"
+          "description": "Linia progu i moment przekroczenia na wykresie w mailu; domyślnie tak, chyba że jest queries.alert (np. procent przy panelu w GB)",
+          "type": "boolean"
+        },
+        "unit": {
+          "description": "Jednostka wartości alertu w mailu, gdy inna niż panelu, np. \"percent\" przy alercie na USED.PER i panelu w GB. Bez niej: jednostka panelu, gdy alert liczy to co panel; przy własnym zapytaniu alertu - sama liczba",
+          "type": "string"
         },
         "pendingPeriod": {
-          "type": "string",
-          "pattern": "^(\\d+(ms|s|m|h|d|w))+$",
           "default": "5m",
-          "description": "Jak długo warunek musi trwać, zanim alert się odpali"
+          "description": "Jak długo warunek musi trwać, zanim alert się odpali",
+          "type": "string",
+          "pattern": "^(\\d+(ms|s|m|h|d|w))+$"
         },
         "lookbackSeconds": {
+          "default": 3600,
           "type": "integer",
           "exclusiveMinimum": 0,
-          "default": 3600
+          "maximum": 9007199254740991
         },
         "interval": {
+          "default": "5m",
           "type": "string",
-          "pattern": "^(\\d+(ms|s|m|h|d|w))+$",
-          "default": "5m"
+          "pattern": "^(\\d+(ms|s|m|h|d|w))+$"
         },
         "ruleGroup": {
           "type": "string",
@@ -545,62 +559,67 @@
           "description": "Grupa reguł w Grafanie; \"{dashboard}\" daje grupę na dashboard (np. \"mf-storage-{dashboard}\") - Grafana rozkłada ewaluację grup w czasie, więc przy setkach reguł to odciąża bazę"
         },
         "severity": {
-          "type": "string",
-          "default": "warning"
+          "default": "warning",
+          "type": "string"
         },
         "labels": {
+          "default": {},
           "type": "object",
-          "additionalProperties": {
+          "propertyNames": {
             "type": "string"
           },
-          "default": {}
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "receiver": {
-          "type": "string",
-          "description": "Contact point Grafany, do którego reguły wysyłają powiadomienia (z pominięciem polityki powiadomień); bez niego - wg polityki powiadomień"
+          "description": "Contact point Grafany, do którego reguły wysyłają powiadomienia (z pominięciem polityki powiadomień); bez niego - wg polityki powiadomień",
+          "type": "string"
         },
         "notification": {
+          "description": "Ustawienia powiadomień dla \"receiver\" (wymaga receiver)",
           "type": "object",
           "properties": {
             "groupBy": {
+              "description": "Grupowanie alertów w jedno powiadomienie, np. [\"alertname\", \"grafana_folder\"]",
               "type": "array",
               "items": {
                 "type": "string"
-              },
-              "description": "Grupowanie alertów w jedno powiadomienie, np. [\"alertname\", \"grafana_folder\"]"
+              }
             },
             "groupWait": {
+              "description": "Czekanie na kolejne alerty grupy przed pierwszym powiadomieniem, np. \"30s\"",
               "type": "string",
-              "pattern": "^(\\d+(ms|s|m|h|d|w))+$",
-              "description": "Czekanie na kolejne alerty grupy przed pierwszym powiadomieniem, np. \"30s\""
+              "pattern": "^(\\d+(ms|s|m|h|d|w))+$"
             },
             "groupInterval": {
+              "description": "Odstęp powiadomień o zmianach w grupie, np. \"5m\"",
               "type": "string",
-              "pattern": "^(\\d+(ms|s|m|h|d|w))+$",
-              "description": "Odstęp powiadomień o zmianach w grupie, np. \"5m\""
+              "pattern": "^(\\d+(ms|s|m|h|d|w))+$"
             },
             "repeatInterval": {
+              "description": "Przypomnienie o wciąż aktywnym alercie, np. \"4h\"",
               "type": "string",
-              "pattern": "^(\\d+(ms|s|m|h|d|w))+$",
-              "description": "Przypomnienie o wciąż aktywnym alercie, np. \"4h\""
+              "pattern": "^(\\d+(ms|s|m|h|d|w))+$"
             },
             "muteTimeIntervals": {
+              "description": "Okna wyciszenia (mute timings) z Grafany",
               "type": "array",
               "items": {
                 "type": "string"
-              },
-              "description": "Okna wyciszenia (mute timings) z Grafany"
+              }
             }
           },
-          "additionalProperties": false,
-          "description": "Ustawienia powiadomień dla \"receiver\" (wymaga receiver)"
+          "additionalProperties": false
         },
         "evaluationInterval": {
+          "description": "Jak często Grafana sprawdza reguły - interwał grupy reguł (folder + ruleGroup), wielokrotność 10 s. pendingPeriod musi być jego wielokrotnością. Bez tego - domyślny interwał Grafany (1m przy nowej grupie).",
           "type": "string",
-          "pattern": "^\\d+[smh]$",
-          "description": "Jak często Grafana sprawdza reguły - interwał grupy reguł (folder + ruleGroup), wielokrotność 10 s. pendingPeriod musi być jego wielokrotnością. Bez tego - domyślny interwał Grafany (1m przy nowej grupie)."
+          "pattern": "^\\d+[smh]$"
         },
         "queries": {
+          "description": "Własne węzły reguły zamiast jednego zapytania: np. A (USED.GB), B (TOTAL.GB), C = \"$A / $B\". Warunek (reducer + próg) liczony jest z węzła conditionRefId (domyślnie ostatniego).",
+          "minItems": 1,
           "type": "array",
           "items": {
             "type": "object",
@@ -610,37 +629,35 @@
                 "pattern": "^[A-Z][A-Z0-9_]*$"
               },
               "query": {
+                "description": "Zapytanie InfluxQL; znaczniki jak w \"queries.alert\" ({where}, {interval})",
                 "type": "string",
-                "minLength": 1,
-                "description": "Zapytanie InfluxQL; znaczniki jak w \"queries.alert\" ({where}, {interval})"
+                "minLength": 1
               },
               "expression": {
+                "description": "Wyrażenie Grafany, np. \"$A / $B\"",
                 "type": "string",
-                "minLength": 1,
-                "description": "Wyrażenie Grafany, np. \"$A / $B\""
+                "minLength": 1
               }
             },
             "required": [
               "refId"
             ],
             "additionalProperties": false
-          },
-          "minItems": 1,
-          "description": "Własne węzły reguły zamiast jednego zapytania: np. A (USED.GB), B (TOTAL.GB), C = \"$A / $B\". Warunek (reducer + próg) liczony jest z węzła conditionRefId (domyślnie ostatniego)."
+          }
         },
         "conditionRefId": {
+          "description": "Węzeł, z którego liczony jest warunek (domyślnie ostatni z \"queries\")",
           "type": "string",
-          "pattern": "^[A-Z][A-Z0-9_]*$",
-          "description": "Węzeł, z którego liczony jest warunek (domyślnie ostatni z \"queries\")"
+          "pattern": "^[A-Z][A-Z0-9_]*$"
         },
         "scope": {
+          "default": "panel",
+          "description": "panel - reguła na każdy panel; dashboard - jedna reguła wielowymiarowa na dashboard: zapytanie z GROUP BY tagu panelu (np. \"SGN\") daje instancję alertu na każdy panel - wielokrotnie mniej reguł i zapytań. W zapytaniach {where} nie zawiera wtedy warunku panelu, a {panel} jest pusty.",
           "type": "string",
           "enum": [
             "panel",
             "dashboard"
-          ],
-          "default": "panel",
-          "description": "panel - reguła na każdy panel; dashboard - jedna reguła wielowymiarowa na dashboard: zapytanie z GROUP BY tagu panelu (np. \"SGN\") daje instancję alertu na każdy panel - wielokrotnie mniej reguł i zapytań. W zapytaniach {where} nie zawiera wtedy warunku panelu, a {panel} jest pusty."
+          ]
         }
       },
       "required": [
@@ -655,6 +672,5 @@
     "grouping"
   ],
   "additionalProperties": false,
-  "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Blueprint schematu danych (blueprints/<nazwa>.json)"
 }

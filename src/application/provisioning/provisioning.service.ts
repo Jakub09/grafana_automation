@@ -599,6 +599,7 @@ export class ProvisioningService {
             title: alert.title,
             summary: alert.summary,
             showOnChart: alert.showOnChart,
+            valueUnit: alert.valueUnit,
             panelLabel: alert.panelLabel,
             panelTitlePattern: alert.panelTitlePattern,
         });
@@ -674,6 +675,7 @@ export class ProvisioningService {
             title: alert.title,
             summary: alert.summary,
             showOnChart: alert.showOnChart,
+            valueUnit: alert.valueUnit,
         });
     }
 }

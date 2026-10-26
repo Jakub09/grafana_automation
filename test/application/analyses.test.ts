@@ -128,3 +128,24 @@ test('Wykres z analizami: ukryta seria źródłowa zostaje w statystykach, gnupl
     assert.match(script, /set label 1 'SG1: przekroczenie' at "[\d-]+ [\d:]+", graph 0.96 right/);
     assert.equal((script.match(/filledcurves/g) ?? []).length, 1); // tylko średnia (zastępuje surową serię) ma wypełnienie
 });
+
+test('Analiza "peaks": istotne szczyty na rosnącym trendzie z szumem - znaczniki i notatka; szum poniżej progu automatycznego', async () => {
+    const { createAnalysis } = await import('../../src/application/charting/analyses/index.js');
+    const { TimeRange } = await import('../../src/domain/shared/time-range.js');
+    const DAY = 86_400_000;
+    const start = Date.UTC(2026, 0, 1);
+    const spikes = new Map([[40, 300], [120, 500], [200, 200]]); // dzień -> wysokość skoku (GB)
+    const points = Array.from({ length: 300 }, (_, d) => ({
+        timestamp: start + d * DAY,
+        value: 1000 + 2 * d + Math.sin(d * 1.7) * 5 + (spikes.get(d) ?? 0),
+    }));
+    const ctx = { range: TimeRange.of(new Date(start), new Date(start + 300 * DAY)), formatValue: (v: number) => `${Math.round(v)} GB` };
+    const result = createAnalysis({ type: 'peaks', distance: '7d' }).apply([{ label: 'SG1', color: '#73BF69', points }], ctx);
+    assert.deepEqual(result.markers!.map(m => (m.timestamp - start) / DAY), [40, 120, 200]);
+    assert.match(result.notes![0], /^SG1: szczyty \(3\) - 01\.05\.2026 174\d GB \(\+\d+ GB ponad tło\); 10\.02\.2026/);
+
+    const limited = createAnalysis({ type: 'peaks', limit: 1, markers: false }).apply([{ label: 'SG1', color: '#73BF69', points }], ctx);
+    assert.deepEqual([limited.markers, limited.notes![0].includes('szczyty (1)')], [[], true]);
+    const flat = createAnalysis({ type: 'peaks' }).apply([{ label: 'SG1', color: '#73BF69', points: points.map((p, d) => ({ ...p, value: 1000 + 2 * d })) }], ctx);
+    assert.match(flat.notes![0], /brak istotnych szczytów/);
+});

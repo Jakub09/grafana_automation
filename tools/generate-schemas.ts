@@ -6,7 +6,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { zodToJsonSchema } from 'zod-to-json-schema';
+import { z } from 'zod';
 import { blueprintFileSchema, reportFileSchema } from '../src/infrastructure/files/file-schemas';
 
 export const SCHEMAS = {
@@ -16,7 +16,8 @@ export const SCHEMAS = {
 
 export function renderSchema(name: keyof typeof SCHEMAS): string {
     const { schema, title } = SCHEMAS[name];
-    const json = zodToJsonSchema(schema, { target: 'jsonSchema7', $refStrategy: 'none' });
+    // postać wejściowa: pola z wartością domyślną są w pliku opcjonalne (edytor podpowiada też tę wartość)
+    const json = z.toJSONSchema(schema, { target: 'draft-7', io: 'input', unrepresentable: 'any' });
     return JSON.stringify({ ...json, title }, null, 2) + '\n';
 }
 

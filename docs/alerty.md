@@ -42,7 +42,11 @@ mail przyjdzie z komunikatem „brak wykresu”.
   `[RESOLVED] ...`, gdy wszystko wróciło do normy.
 - Wersja tekstowa (dla klientów bez HTML) jest dołączona automatycznie.
 
-Wygląd zmienia się w `templates/email/alert.html` (`ALERT_TEMPLATE_PATH`). Znaczniki: `{{HEADER_COLOR}}`,
+Wygląd zmienia się w `templates/email/alert.css` (`ALERT_CSS_PATH`): kolory, czcionki, odstępy, przyciski
+(`.ga-btn-primary`…), odznaki stanu (`.ga-state-firing`…), tabela instancji (`.ga-th`, `.ga-td`). Przy wysyłce
+aplikacja wpisuje te style w atrybuty `style="..."` (a tło komórek także w `bgcolor`), bo Outlook pomija klasy
+i `<style>`. Ten sam mechanizm i zasady co w [raportach](raporty.md#style-css). Brak pliku CSS nie blokuje wysyłki
+(mail bez stylów, błąd w logu, ostrzeżenie w `ga doctor`). Układ i teksty zmienia się w `templates/email/alert.html` (`ALERT_TEMPLATE_PATH`). Znaczniki: `{{HEADER_COLOR}}`,
 `{{HEADER_LABEL}}`, `{{HEADER_TITLE}}`, `{{HEADER_SUBTITLE}}`, `{{SECTIONS}}` (sekcje reguł generowane przez
 aplikację), `{{GENERATED_AT}}`.
 

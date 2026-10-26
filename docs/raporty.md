@@ -166,6 +166,7 @@ Analizy w `analysis` (`input` to refId serii wejściowej; reszta opcji jak w [`a
 | `forecast` | `horizon` (domyślnie `"1y"`), `quantiles` (`p05`, `p50`, `p95`, `p99`; domyślnie `["p50", "p95"]`), `simulations` (domyślnie 1000), `trendModel` (`theil-sen` domyślnie, `linear`, `loess`, `quantile`, `auto`), `capacity`, `seed` | linie kwantyli przyszłej wartości z symulacji Monte Carlo (trend, odchylenia, skoki z EVT, zmiany tempa); notatka z maksimum P50/P95 w horyzoncie i, z `capacity`, z prawdopodobieństwem przekroczenia |
 | `threshold` | `value` | pozioma linia progu |
 | `threshold-crossing` | `value`, `evaluator` | pionowa linia w chwili ostatniego przekroczenia progu |
+| `peaks` | `limit`, `distance`, `prominence`, `minSigmas`, `markers` | najistotniejsze szczyty jako znaczniki i notatka z datami (alias = nazwa serii w notatce) |
 
 Uwagi:
 
@@ -178,7 +179,8 @@ Uwagi:
 - `forecast` na wykresie to wersja skrócona. Pełna analiza (tabele, backtest, EVT, wnioski) to sekcja
   [`forecasts`](#prognoza-największej-zajętości-na-5-lat).
 - Stary zapis `{ alias, query, color }` oraz lista `analyses` działają bez zmian.
-- Przykład: `dev/reports/expressions-dev/report.json`.
+- Przykłady: `dev/reports/expressions-dev/report.json`, `reports/sg-report` (jedna SG: trend, prognoza 90 dni, prognoza 5 lat),
+  `reports/sg-peaks-forecast` (jedna SG: 5 lat historii ze szczytami i średnią 30 dni, prognoza 5 lat).
 
 ## Analizy: trend, średnia krocząca, próg
 
@@ -199,6 +201,7 @@ pochodne oraz notatki pod wykresem (`{{NOTES:id}}`, a w `{{CHARTS}}` automatyczn
 | `moving-average` | `window` (np. `"6h"`, `"24h"`, `"7d"`), `hideSource` (domyślnie `false`) | średnia z okna czasowego w każdym punkcie; ciemniejszy odcień obok surowej serii albo, z `hideSource: true`, zamiast niej |
 | `threshold` | `value` (w jednostkach danych) | pozioma przerywana linia przez cały zakres |
 | `threshold-crossing` | `value`, `evaluator` (`gt`/`lt`), `fallbackTime` | pionowa przerywana linia w chwili ostatniego przekroczenia progu przez serie, które są teraz poza progiem; notatka z datą (tego samego mechanizmu używa mail z alertem) |
+| `peaks` | `limit` (domyślnie 5), `distance` (domyślnie `"7d"`: z bliższych szczytów zostaje wyższy), `prominence` (minimalna wysokość ponad tło w jednostkach danych; domyślnie automatycznie: `minSigmas` = 3 typowe zmiany dzień do dnia), `markers` (domyślnie `true`) | wykrywanie szczytów: pionowe znaczniki z wartością i notatka, np. „SG1: szczyty (3) - 13.10.2026 10,29 TB (+410 GB ponad tło); …”. Istotność liczona względem podstaw po bokach, więc działa także na rosnącym trendzie |
 
 Opcje wspólne dla wszystkich analiz:
 
@@ -507,11 +510,33 @@ Szablon to zwykły HTML ze znacznikami w podwójnych klamrach:
 Przykłady: `reports/monthly-storage/template.html` (prosty, `{{CHARTS}}`) i `reports/weekly-storage/template.html`
 (ręczne rozmieszczenie wykresów).
 
-Ten sam szablon służy do maila, HTML i PDF. Żeby dobrze wyglądał w Outlooku:
+Ten sam szablon służy do maila i pliku HTML (PDF ma własny układ, bez CSS). Żeby dobrze wyglądał w Outlooku:
 
 - układ z tabel (`<table>`) o stałej szerokości (np. 808 px), bez `flex`/`grid`,
-- style w atrybucie `style="..."`, kolory tła także w atrybucie `bgcolor`,
-- czcionka `Arial, Helvetica, sans-serif`.
+- wygląd w plikach CSS (niżej), czcionka `Arial, Helvetica, sans-serif`.
+
+### Style CSS
+
+Wygląd raportów jest w **`templates/report/report.css`** (`REPORT_CSS_PATH`), wspólnym dla wszystkich raportów:
+nagłówek (`.ga-header`), treść (`.ga-content`), tabele (`.ga-table`, `.ga-th`, `.ga-td`, `.ga-text` - kolumna
+tekstowa), ramka „Wymaga uwagi” (`.ga-attention-*`), notatki (`.ga-notes`), tytuły wykresów (`.ga-section-title`).
+Fragmenty generowane przez aplikację (wykresy, tabele, prognozy) używają tych klas, a szablony - klas strony
+(`.ga-bg`, `.ga-outer`, `.ga-container`, `.ga-header-title`…).
+
+Własne style raportu: plik CSS obok szablonu dołączony w `<head>`:
+
+```html
+<link rel="stylesheet" href="raport.css">
+```
+
+Jego reguły są stosowane po wspólnych, więc je nadpisują (np. `.ga-header { background-color: #37872D; }`).
+
+**Jak to działa w poczcie:** przy generowaniu aplikacja wpisuje style z plików CSS w atrybuty `style="..."` elementów
+(*CSS inlining*), a `background-color` i `width` komórek tabel także w `bgcolor` / `width`. Odbiorca nie potrzebuje
+plików CSS, a Outlook, który pomija klasy i `<style>`, pokazuje raport tak samo jak inne programy. Obsługiwane
+selektory: znacznik (`td`), klasa (`.ga-td`), `#id`, ich połączenia i potomek (`.ga-btn-small .ga-btn`). Reguły
+`@media` zostają w `<style>` dla programów, które je obsługują. Wcześniejsze style wpisane w `style="..."` w szablonie
+nadal działają i mają pierwszeństwo przed CSS. `report validate` zgłasza brakujący plik CSS.
 
 `report validate` sprawdza, czy znaczniki `{{CHART:id}}`, `{{RANKING:id}}` i podobne wskazują istniejące elementy,
 czy bloki `{{#IF}}` są domknięte, czy rankingi mają miejsce w szablonie i czy wskazane blueprinty istnieją.

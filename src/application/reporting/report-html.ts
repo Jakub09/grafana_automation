@@ -10,18 +10,20 @@ const fmt = (value: number) => {
     return value.toLocaleString('pl-PL', { maximumFractionDigits: abs >= 100 ? 0 : abs >= 10 ? 1 : 2 });
 };
 
-const CELL = 'padding:4px 10px;border-bottom:1px solid #e5e7eb;text-align:right;';
+/**
+ * Fragmenty HTML raportu. Wygląd - klasy "ga-*" z templates/report/report.css (REPORT_CSS_PATH), przepisywane
+ * przy generowaniu do style="..." (Outlook).
+ */
 
 /** Szerokość wykresu w raporcie - Outlook respektuje tylko atrybut width, ignoruje width:100% */
 export const REPORT_IMAGE_WIDTH = 760;
 
 export function chartImageHtml(src: string, alt: string): string {
-    return `<img src="${escapeHtml(src)}" width="${REPORT_IMAGE_WIDTH}" alt="${escapeHtml(alt)}" `
-        + `style="display:block;width:${REPORT_IMAGE_WIDTH}px;max-width:100%;height:auto;border:1px solid #e5e7eb;">`;
+    return `<img src="${escapeHtml(src)}" width="${REPORT_IMAGE_WIDTH}" alt="${escapeHtml(alt)}" class="ga-chart-img">`;
 }
 
 export function noDataHtml(title: string): string {
-    return `<div style="padding:16px;border:1px dashed #9ca3af;color:#6b7280;">Brak danych dla wykresu „${escapeHtml(title)}”</div>`;
+    return `<div class="ga-no-data">Brak danych dla wykresu „${escapeHtml(title)}”</div>`;
 }
 
 const signed = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${fmt(Math.abs(value))}`;
@@ -83,20 +85,20 @@ export function rankingTable(
 
 /** Tabela z nagłówkiem (statystyki, ranking): pierwsza kolumna tekstowa do lewej, reszta do prawej */
 export function tableHtml(table: { headers: string[]; rows: string[][] }, textColumns = 1): string {
-    const align = (i: number) => (i < textColumns ? 'text-align:left;' : '');
-    const header = table.headers.map((h, i) => `<th style="${CELL}${align(i)}background:#f3f4f6;">${escapeHtml(h)}</th>`).join('');
-    const body = table.rows.map(row => `<tr>${row.map((v, i) => `<td style="${CELL}${align(i)}">${escapeHtml(v)}</td>`).join('')}</tr>`).join('');
-    return `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-size:13px;margin:8px 0 24px;"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table>`;
+    const cls = (base: string, i: number) => (i < textColumns ? `${base} ga-text` : base);
+    const header = table.headers.map((h, i) => `<th class="${cls('ga-th', i)}">${escapeHtml(h)}</th>`).join('');
+    const body = table.rows.map(row => `<tr>${row.map((v, i) => `<td class="${cls('ga-td', i)}">${escapeHtml(v)}</td>`).join('')}</tr>`).join('');
+    return `<table cellspacing="0" cellpadding="0" class="ga-table"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
 /** Ramka "Wymaga uwagi" (pusta, gdy brak pozycji - wtedy {{#IF ATTENTION}} jej nie pokaże) */
 export function attentionHtml(items: readonly AttentionItem[], title = 'Wymaga uwagi'): string {
     if (items.length === 0) return '';
-    const list = items.map(i => `<li style="margin:3px 0;"><b>${escapeHtml(i.series)}</b> (${escapeHtml(i.source)}): ${escapeHtml(i.message)}</li>`).join('');
-    return '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:8px 0 20px;"><tr>'
-        + '<td bgcolor="#FEF2F2" style="background-color:#FEF2F2;border-left:4px solid #C4162A;padding:10px 14px;font-family:Arial,Helvetica,sans-serif;">'
-        + `<div style="font-size:15px;font-weight:bold;color:#991B1B;">${escapeHtml(title)} (${items.length})</div>`
-        + `<ul style="margin:6px 0 0;padding-left:18px;font-size:13px;color:#111827;">${list}</ul></td></tr></table>`;
+    const list = items.map(i => `<li class="ga-attention-item"><b>${escapeHtml(i.series)}</b> (${escapeHtml(i.source)}): ${escapeHtml(i.message)}</li>`).join('');
+    return '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="ga-attention"><tr>'
+        + '<td class="ga-attention-box">'
+        + `<div class="ga-attention-title">${escapeHtml(title)} (${items.length})</div>`
+        + `<ul class="ga-attention-list">${list}</ul></td></tr></table>`;
 }
 
 /** Tabela statystyk serii (w jednostce wyświetlanej na wykresie) */
@@ -107,6 +109,6 @@ export function statsTableHtml(rendered: RenderedChart): string {
 /** Notatki analiz (np. tempo trendu, data osiągnięcia progu) pod wykresem */
 export function notesHtml(notes: readonly string[]): string {
     if (notes.length === 0) return '';
-    const items = notes.map(n => `<li style="margin:2px 0;">${escapeHtml(n)}</li>`).join('');
-    return `<ul style="margin:4px 0 16px;padding-left:18px;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#374151;">${items}</ul>`;
+    const items = notes.map(n => `<li class="ga-note">${escapeHtml(n)}</li>`).join('');
+    return `<ul class="ga-notes">${items}</ul>`;
 }

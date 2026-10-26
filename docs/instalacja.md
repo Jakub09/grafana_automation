@@ -158,6 +158,8 @@ dostęp trzeba ograniczyć firewallem.
 | `EMAIL_ALERT_RECIPIENT` | `admin@local.internal` | ostatni, awaryjny odbiorca alertów |
 | `EMAIL_ROUTING_PATH` | `config/email-routing.json` | kto dostaje alerty z których dashboardów/paneli ([alerty.md](alerty.md)) |
 | `ALERT_TEMPLATE_PATH` | `templates/email/alert.html` | szablon maila z alertem |
+| `ALERT_CSS_PATH` | `templates/email/alert.css` | style maila z alertem ([alerty.md](alerty.md)); puste - bez stylów |
+| `REPORT_CSS_PATH` | `templates/report/report.css` | wspólne style raportów ([raporty.md](raporty.md#style-css)); puste - bez stylów |
 
 ### Schematy, raporty, PDF
 
@@ -208,6 +210,10 @@ Pomijane są:
 - wszystko z `.bundleignore`: środowisko deweloperskie na kontenerach (`Dockerfile`, `.dockerignore`,
   `compose.yaml`, `dev/`) i testy end-to-end (`test/e2e/`).
 
+Wyjątki od `.gitignore` są w **`.bundleinclude`** (ta sama składnia): pliki trzymane poza gitem, ale potrzebne przy
+wdrożeniu. Teraz to `blueprints/`, więc blueprinty są w archiwum, a w gicie nie. Działa także z `--full`; `--exclude`
+ma pierwszeństwo.
+
 W archiwum `package.json` nie ma skryptów odwołujących się do pominiętych plików (`env:*`, `test:e2e`, `cli:dev`,
 `dev:local`), a dokumentacja nie ma sekcji o środowisku kontenerowym.
 
@@ -227,6 +233,10 @@ node grafana-automation.bundle.js --list         # co jest w środku
 node grafana-automation.bundle.js /opt/grafana-automation           # odtwarza strukturę katalogów
 node grafana-automation.bundle.js /opt/grafana-automation --force   # aktualizacja istniejącej instalacji
 ```
+
+**Uwaga przy aktualizacji (`--force`):** archiwum zawiera `blueprints/`, więc nadpisuje blueprinty na serwerze
+wersjami z archiwum. Jeśli coś zmieniono w nich bezpośrednio na serwerze, przenieś to najpierw do kopii, z której
+budujesz archiwum, albo zbuduj archiwum bez nich: `node tools/pack.mjs --exclude "blueprints/"`.
 
 Rozpakowanie nie nadpisuje istniejących plików bez `--force` i nie usuwa plików spoza archiwum
 (np. `.env`, `config/email-routing.json`, logów). Uprawnienia (np. wykonywalność skryptów) są zachowane.

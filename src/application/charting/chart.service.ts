@@ -104,6 +104,12 @@ async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) 
     return results;
 }
 
+/** Zakres osi X wykresu w tej chwili - po przedłużeniu przez trend / prognozę dłuższy niż zakres danych (dla linii progu) */
+function currentRange(chart: Chart, fallback: TimeRange): TimeRange {
+    const x = chart.xRange;
+    return x ? TimeRange.of(new Date(x.from), new Date(x.to)) : fallback;
+}
+
 /**
  * Pobiera dane serii z repozytorium metryk, składa Chart i renderuje go do pliku.
  * Wspólne dla alertów, raportów i podglądu paneli.
@@ -254,7 +260,9 @@ export class ChartService {
 
     /** Analizy jako zapytania (refId + input): wynik z serii wejścia, na osi wejścia, etykieta z aliasu */
     private applyQueryAnalyses(chart: Chart, spec: ChartSpec, all: LabeledSeries[]): void {
-        for (const s of spec.series.filter(x => x.type === 'analysis' && x.analysis)) {
+        // linie progów na końcu: rysowane przez cały zakres osi, także przedłużony przez trend / prognozę
+        const analyses = spec.series.filter(x => x.type === 'analysis' && x.analysis);
+        for (const s of [...analyses.filter(x => x.analysis!.type !== 'threshold'), ...analyses.filter(x => x.analysis!.type === 'threshold')]) {
             const inputs = all.filter(l => l.refId === s.query && l.points.length);
             if (!inputs.length) continue;
             const unit = inputs[0].unit ?? spec.grafanaUnit;
@@ -266,7 +274,8 @@ export class ChartService {
                 points: l.points,
             }));
             const analysis = createAnalysis({ ...s.analysis!, ...(s.alias ? { label: s.alias } : {}), ...(s.color ? { color: s.color } : {}) });
-            const result = analysis.apply(sources, { range: spec.range, unit, formatValue: (v: number) => formatValue(v, unit) });
+            const range = s.analysis!.type === 'threshold' ? currentRange(chart, spec.range) : spec.range;
+            const result = analysis.apply(sources, { range, unit, formatValue: (v: number) => formatValue(v, unit) });
             for (const derived of result.series ?? []) {
                 chart.addSeries(derived.label, derived.points, derived.color, { style: derived.style, derived: true, axis });
             }
@@ -278,8 +287,11 @@ export class ChartService {
     }
 
     private applyAnalyses(chart: Chart, spec: ChartSpec): void {
-        const context = { range: spec.range, unit: spec.grafanaUnit, formatValue: (v: number) => formatValue(v, spec.grafanaUnit) };
-        for (const analysis of spec.analyses ?? []) {
+        const all = spec.analyses ?? [];
+        for (const analysis of [...all.filter(a => a.type !== 'threshold'), ...all.filter(a => a.type === 'threshold')]) {
+            // "teraz" analiz (np. trendu) to koniec zakresu danych; tylko linia progu sięga przedłużonej osi
+            const range = analysis.type === 'threshold' ? currentRange(chart, spec.range) : spec.range;
+            const context = { range, unit: spec.grafanaUnit, formatValue: (v: number) => formatValue(v, spec.grafanaUnit) };
             const sources = chart.sourceSeries
                 .filter(s => s.points.length > 0)
                 .map(s => ({ label: s.label, color: s.color, points: s.points }));

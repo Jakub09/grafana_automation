@@ -261,3 +261,21 @@ test('Mapper dashboardu: "hidden" dla zapytania, wyrażenia Math i progu -> "hid
     assert.deepEqual(targets.map(t => [t.refId, t.hide ?? false]), [['A', true], ['B', false], ['C', true], ['D', true]]);
     assert.deepEqual(mapper.toDomain(resource).panels[0].queries.map(q => [q.refId, q.hidden ?? false]), [['A', true], ['B', false], ['C', true], ['D', true]]);
 });
+
+test('Mapper reguły alertu: jednostka wartości (valueUnit) w adnotacji - zapis, odczyt, usunięcie', () => {
+    const base = AlertRule.create({
+        title: 'R', folderUid: 'f', ruleGroup: 'g', datasourceUid: 'ds', query: 'SELECT per',
+        lookbackSeconds: 600, condition: { reducer: 'last', evaluator: 'gt', threshold: 90 }, pendingPeriod: '0s',
+        labels: {}, isPaused: false, noDataState: 'NoData', execErrState: 'Error', showOnChart: false, valueUnit: 'percent',
+    });
+    const json = alertRuleToGrafana(base);
+    assert.equal(json.annotations?.automation_value_unit, 'percent');
+    const back = alertRuleToDomain({ ...json, uid: 'u1' });
+    assert.equal(back.toProps().valueUnit, 'percent');
+    assert.equal(back.valueUnitFor('decgbytes'), 'percent');
+    // bez jednostki: adnotacja usuwana; wartość w jednostce panelu tylko, gdy reguła liczy to co panel
+    const without = AlertRule.restore({ ...back.toProps(), valueUnit: undefined });
+    assert.equal(alertRuleToGrafana(without).annotations?.automation_value_unit, undefined);
+    assert.equal(without.valueUnitFor('decgbytes'), undefined);
+    assert.equal(AlertRule.restore({ ...without.toProps(), showOnChart: true }).valueUnitFor('decgbytes'), 'decgbytes');
+});

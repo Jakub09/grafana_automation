@@ -94,3 +94,26 @@ test('Czyste archiwum: .bundleignore (Docker, środowisko dev), skrypty i sekcje
     assert.ok(fs.existsSync(path.join(fullOut, 'dev/compose.sh')));
     assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(fullOut, 'package.json'), 'utf-8')).scripts), Object.keys(scripts));
 });
+
+test('.bundleinclude: katalog z .gitignore (np. blueprints/) trafia do archiwum, także z --full; --exclude ma pierwszeństwo', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-include-'));
+    const src = path.join(tmp, 'src');
+    write(src, 'package.json', JSON.stringify({ name: 'demo' }));
+    write(src, '.gitignore', 'blueprints/\n.env\n');
+    write(src, '.bundleinclude', '# konfiguracja poza gitem\nblueprints/\n');
+    write(src, 'blueprints/a.json', '{"a":1}');
+    write(src, 'blueprints/sub/b.json', '{"b":2}');
+    write(src, 'blueprints/tmp.bak', 'x');
+    write(src, '.env', 'SECRET=1');
+
+    for (const extra of [[], ['--full']]) {
+        const bundle = path.join(tmp, `b${extra.length}.bundle.js`);
+        execFileSync('node', [PACK, '--root', src, '--output', bundle, '--exclude', '*.bak', ...extra]);
+        const out = path.join(tmp, `out${extra.length}`);
+        execFileSync('node', [bundle, out]);
+        assert.equal(fs.readFileSync(path.join(out, 'blueprints/a.json'), 'utf-8'), '{"a":1}');
+        assert.ok(fs.existsSync(path.join(out, 'blueprints/sub/b.json')));
+        assert.ok(!fs.existsSync(path.join(out, 'blueprints/tmp.bak')), '--exclude ma pierwszeństwo');
+        assert.ok(!fs.existsSync(path.join(out, '.env')), 'reszta .gitignore działa');
+    }
+});

@@ -3,6 +3,7 @@ import { ValidationError } from '../../../shared/errors';
 import { AnalysisPlugin, AnalysisSeries, ChartAnalysis, commonAnalysisOptions } from '../analysis';
 import { forecastAnalysis } from './forecast.analysis';
 import { movingAverageAnalysis } from './moving-average.analysis';
+import { peaksAnalysis } from './peaks.analysis';
 import { thresholdAnalysis } from './threshold.analysis';
 import { thresholdCrossingAnalysis } from './threshold-crossing.analysis';
 import { trendAnalysis } from './trend.analysis';
@@ -18,6 +19,7 @@ export const ANALYSIS_PLUGINS: readonly AnalysisPlugin<any>[] = [
     thresholdAnalysis,
     thresholdCrossingAnalysis,
     forecastAnalysis,
+    peaksAnalysis,
 ];
 
 /** Konfiguracja analizy z pliku: { "type": "...", ...opcje } */
@@ -33,7 +35,7 @@ const schemaOf = (plugin: AnalysisPlugin<any>) =>
 
 /** Schemat pola "analyses" - walidacja report.json i JSON Schema dla edytora */
 export const analysisConfigSchema = (ANALYSIS_PLUGINS.length > 1
-    ? z.discriminatedUnion('type', ANALYSIS_PLUGINS.map(schemaOf) as unknown as [z.ZodDiscriminatedUnionOption<'type'>, ...z.ZodDiscriminatedUnionOption<'type'>[]])
+    ? z.discriminatedUnion('type', ANALYSIS_PLUGINS.map(schemaOf) as unknown as [z.ZodObject, ...z.ZodObject[]])
     : schemaOf(ANALYSIS_PLUGINS[0])) as unknown as z.ZodType<AnalysisConfig>;
 
 const globToRegExp = (pattern: string) =>
@@ -49,7 +51,7 @@ export const queryAnalysisSchema = z.discriminatedUnion('type', ANALYSIS_PLUGINS
         input: z.string().regex(/^[A-Z][A-Z0-9_]*$/, 'refId zapytania, np. "A"').describe('Zapytanie wejściowe (refId), np. "A"'),
         ...commonAnalysisOptions,
         ...plugin.options,
-    }).strict().describe(plugin.description)) as unknown as [z.ZodDiscriminatedUnionOption<'type'>, ...z.ZodDiscriminatedUnionOption<'type'>[]],
+    }).strict().describe(plugin.description)) as unknown as [z.ZodObject, ...z.ZodObject[]],
 ) as unknown as z.ZodType<AnalysisConfig & { input: string }>;
 
 /** Tworzy analizę z konfiguracji; wybór serii (opcja "series") obsługuje rejestr */

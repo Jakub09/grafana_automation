@@ -25,6 +25,8 @@ import { GrafanaHttpClient } from '../infrastructure/grafana/grafana-http.client
 import { InfluxMetricsRepository } from '../infrastructure/influx/influx-metrics.repository';
 import { SqliteNotificationQueue } from '../infrastructure/queue/sqlite-notification-queue';
 import { SqliteSeriesHistoryCache } from '../infrastructure/cache/sqlite-series-history.cache';
+import { JuiceHtmlStyler } from '../infrastructure/files/juice-html-styler';
+import { Stylesheets } from '../application/stylesheets';
 import { GrafanaWebhookPayload, toAlertNotification } from '../interfaces/http/webhooks/grafana-webhook.mapper';
 
 /**
@@ -38,6 +40,7 @@ export async function createContainer(config: AppConfig) {
     const metrics = new InfluxMetricsRepository(config.influxdb);
     const renderer = await createChartRenderer(config.charts.renderer);
     const templates = new FileTemplateRepository();
+    const styler = new JuiceHtmlStyler();
     const mail = config.email.transport === 'smtp'
         ? NodemailerMailSender.smtp(config.email.smtp, config.email.sender)
         : NodemailerMailSender.sendmail(config.email.sendmailPath, config.email.sender);
@@ -64,6 +67,7 @@ export async function createContainer(config: AppConfig) {
             outputPath: config.paths.reportsOutput,
             cpuLimitPercent: config.reports.cpuLimitPercent,
             maxConcurrent: config.reports.maxConcurrent,
+            stylesheets: new Stylesheets(templates, styler, config.paths.reportCss ?? undefined),
             history: config.reports.cachePath ? {
                 // plik otwierany przy pierwszym użyciu (raport z prognozą)
                 cache: {
@@ -89,6 +93,7 @@ export async function createContainer(config: AppConfig) {
         templates,
         mail,
         { templatePath: config.email.alertTemplatePath, chartTimeRangeHours: config.charts.alertTimeRangeHours },
+        new Stylesheets(templates, styler, config.email.alertCssPath ?? undefined),
     );
 
     // Kolejka (plik SQLite) otwierana dopiero przy pierwszym użyciu - komendy CLI raportów jej nie potrzebują
