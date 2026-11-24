@@ -8,7 +8,8 @@
  *   node grafana-automation.bundle.js [katalog-docelowy] [--force] [--list] [--verify]
  *
  * Pomijane jest to, co w .gitignore (node_modules, dist, .env, logi...) i w .bundleignore (środowisko dev na
- * kontenerach, testy e2e), a zawsze: .git i samo archiwum. .bundleinclude - wzorce dołączane mimo .gitignore
+ * kontenerach, testy e2e), a zawsze: .git i samo archiwum. Gdy projekt jest podkatalogiem repozytorium (np. MF/HSM_monitoring),
+ * liczą się też pliki .gitignore katalogów nadrzędnych aż do korzenia repo (wzorce przeliczone względem projektu). .bundleinclude - wzorce dołączane mimo .gitignore
  * (np. blueprints/ - konfiguracja poza gitem, ale w archiwum do wdrożenia); działa także z --full. W czystym archiwum package.json nie ma skryptów
  * odwołujących się do pominiętych plików, a z dokumentacji (*.md) usuwane są bloki
  * <!-- bundle:dev --> ... <!-- /bundle:dev -->. --full pakuje wszystko bez tych zmian.
@@ -34,7 +35,8 @@ const { values: args } = parseArgs({
 if (args.help) {
     console.log(`Użycie: node tools/pack.mjs [--output plik.js] [--root katalog] [--exclude wzorzec]... [--include wzorzec]...
 
-  --output   plik wynikowy (domyślnie <nazwa-z-package.json>.bundle.js w katalogu projektu)
+  --output   plik wynikowy (domyślnie <nazwa>.bundle.js w katalogu projektu; nazwa z package.json,
+             a bez niego z nazwy katalogu, np. HSM_monitoring -> hsm-monitoring)
   --exclude  dodatkowy wzorzec do pominięcia (składnia .gitignore), np. --exclude "analysis_*.md"
   --include  wzorzec do dołączenia mimo .gitignore, np. --include config/email-routing.json
   --full     pełna kopia: bez .bundleignore i bez czyszczenia package.json / dokumentacji (np. ze środowiskiem dev)`);
@@ -43,7 +45,9 @@ if (args.help) {
 
 const root = path.resolve(args.root);
 const pkg = readJson(path.join(root, 'package.json'));
-const name = (pkg?.name ?? path.basename(root)).replace(/[^\w.-]+/g, '-');
+const name = pkg?.name
+    ? pkg.name.replace(/[^\w.-]+/g, '-')
+    : path.basename(root).replace(/[^a-zA-Z0-9.]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase();
 const output = path.resolve(args.output ?? path.join(root, `${name}.bundle.js`));
 
 function readJson(file) {
@@ -82,10 +86,43 @@ function loadPatterns(file) {
         .map(compilePattern);
 }
 
+/**
+ * .gitignore katalogów nadrzędnych (od korzenia repo - katalogu z .git - do rodzica projektu), wzorce względem projektu:
+ * wzorzec bez "/" działa na każdej głębokości, wzorzec z "/" tylko gdy prowadzi do projektu (prefiks ścieżki jest obcinany).
+ */
+function loadParentPatterns() {
+    const ancestors = [];
+    for (let dir = path.dirname(root); ; dir = path.dirname(dir)) {
+        if (fs.existsSync(path.join(root, '.git'))) break;
+        ancestors.unshift(dir);
+        if (fs.existsSync(path.join(dir, '.git')) || path.dirname(dir) === dir) break;
+    }
+    if (!ancestors.length || !fs.existsSync(path.join(ancestors[0], '.git'))) return [];
+    const rules = [];
+    for (const dir of ancestors) {
+        const file = path.join(dir, '.gitignore');
+        if (!fs.existsSync(file)) continue;
+        const prefix = path.relative(dir, root).split(path.sep).join('/') + '/';
+        for (const raw of fs.readFileSync(file, 'utf-8').split(/\r?\n/)) {
+            const line = raw.trim();
+            if (!line || line.startsWith('#')) continue;
+            const negate = line.startsWith('!');
+            const pattern = negate ? line.slice(1) : line;
+            const anchored = pattern.replace(/\/+$/, '').includes('/');
+            if (!anchored) rules.push(compilePattern(line));
+            else if (pattern.replace(/^\//, '').startsWith(prefix)) {
+                rules.push(compilePattern(`${negate ? '!' : ''}/${pattern.replace(/^\//, '').slice(prefix.length)}`));
+            }
+        }
+    }
+    return rules;
+}
+
 // Reguły czystego archiwum - także do usuwania skryptów package.json, które z tych plików korzystają
 const bundleRules = args.full ? [] : loadPatterns(path.join(root, '.bundleignore'));
 const ignoreRules = [
     ...['.git/', '*.bundle.js'].map(compilePattern),
+    ...loadParentPatterns(),
     ...loadPatterns(path.join(root, '.gitignore')),
     ...bundleRules,
     // pliki poza gitem, ale potrzebne we wdrożeniu (np. blueprints/) - także w pełnej kopii

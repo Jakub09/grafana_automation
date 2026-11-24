@@ -44,6 +44,8 @@ export interface PlannedDashboard {
     settings?: { refresh?: string; timeFrom?: string };
     /** Reguła wielowymiarowa dashboardu (alert.scope = "dashboard") - zamiast reguł paneli */
     alert?: PlannedAlert & { panelLabel: string; panelTitlePattern: string; panelRuleTitles: string[] };
+    /** Dashboard z szablonu: reguła dashboardu powiązana z panelem szablonu (alert.panelTitle) */
+    templateAlert?: PlannedAlert & { panelId: number; panelTitle: string };
     active: boolean;
 }
 
@@ -72,6 +74,15 @@ export function planProvisioning(tree: SchemaTree, blueprint: Blueprint, datasou
     // wspólne opcje paneli i podsumowania (tylko ustawione w blueprincie)
     const spanNulls = { ...(connectNulls !== undefined ? { spanNulls: connectNulls } : {}), ...(minInterval ? { minInterval } : {}) };
 
+    // szablon dashboardu: panele są w szablonie - plan to tylko dashboardy i ich aktywność
+    if (blueprint.dashboardTemplate) {
+        return tree.dashboards.map(group => {
+            const title = blueprint.dashboardTitleFor(group.name);
+            const planned: PlannedDashboard = { name: group.name, title, tags: [...tags], panels: [], active: group.active };
+            return blueprint.alert ? { ...planned, templateAlert: templateAlertFor(blueprint, group.name, title) } : planned;
+        });
+    }
+
     const summary = blueprint.summaryPanel;
     return tree.dashboards.map(group => withDashboardAlert(blueprint, group.name, {
         name: group.name,
@@ -98,7 +109,24 @@ export function planProvisioning(tree: SchemaTree, blueprint: Blueprint, datasou
                 }],
             },
         },
-        panels: group.panels.map(panelGroup => {
+        // stałe panele (blueprint "panels"): te same na każdym dashboardzie, aktywne razem z dashboardem
+        panels: blueprint.staticPanelsFor(group.name)?.map(sp => ({
+            name: sp.title,
+            panel: {
+                title: sp.title,
+                datasourceUid,
+                unit: sp.unit ?? unit,
+                axisLabel: sp.axisLabel ?? axisLabel,
+                ...(sp.min !== undefined ? { min: sp.min } : {}),
+                ...(sp.max !== undefined ? { max: sp.max } : {}),
+                ...(sp.thresholds ? { thresholds: sp.thresholds } : {}),
+                ...spanNulls,
+                queries: sp.queries.map((q, i) => toPanelQuery(q, q.refId ?? refIdFor(i))),
+            },
+            inactiveQueries: [],
+            active: group.active,
+            inactiveSeries: [],
+        })) ?? group.panels.map(panelGroup => {
             const title = blueprint.panelTitleFor(group.name, panelGroup.name);
             const seriesNames = blueprint.seriesMode === 'tag'
                 ? (panelGroup.active ? panelGroup.activeSeries : panelGroup.series)
@@ -190,5 +218,25 @@ function withDashboardAlert(blueprint: Blueprint, dashboard: string, planned: Pl
             // tytuły reguł paneli (scope "panel") - przy przejściu na regułę dashboardu są usuwane z --update
             panelRuleTitles: planned.panels.map(p => `[${severity}] ${p.panel.title}`),
         },
+    };
+}
+
+/** Reguła dashboardu z szablonu: własne zapytanie (alert.queries / queries.alert), wykres panelu alert.panelTitle */
+function templateAlertFor(blueprint: Blueprint, dashboard: string, dashboardTitle: string): PlannedDashboard['templateAlert'] {
+    const alert = blueprint.alert!;
+    const severity = (alert.labels.severity ?? 'alert').toUpperCase();
+    const { condition } = alert;
+    const panel = blueprint.templateAlertPanel(dashboard);
+    const nodes = blueprint.alertNodesFor(dashboard, null);
+    return {
+        policy: { ...alert, ruleGroup: blueprint.ruleGroupFor(dashboard)! },
+        query: nodes?.find(n => n.type !== 'math')?.query ?? blueprint.dashboardAlertQuery(dashboard),
+        ...(nodes ? { nodes, conditionRefId: alert.conditionRefId ?? nodes[nodes.length - 1].refId } : {}),
+        title: `[${severity}] ${dashboardTitle} / ${panel.title}`,
+        summary: `${dashboardTitle} / ${panel.title}: ${condition.reducer} ${condition.evaluator === 'gt' ? '>' : '<'} ${condition.threshold}`,
+        showOnChart: blueprint.alertShownOnChart,
+        ...(alert.unit ? { valueUnit: alert.unit } : {}),
+        panelId: panel.id,
+        panelTitle: panel.title,
     };
 }

@@ -159,6 +159,7 @@ wartości odstające (outliers), regresja wykładnicza.
 | `npm run typecheck` | sprawdzenie typów (także testów i skryptów dev) |
 | `npm test` | testy jednostkowe (bez sieci) |
 | `npm run schemas` | generuje `schemas/*.schema.json` |
+| `npm run samples` | generuje próbki HTML elementów raportu w `templates/report/samples/` |
 | `npm run bundle` | archiwum jednoplikowe projektu ([instalacja.md](instalacja.md#przenoszenie-projektu-jednym-plikiem)) |
 
 <!-- bundle:dev -->
@@ -184,7 +185,7 @@ npm run env:down      # zatrzymanie i usunięcie danych
 
 | Usługa | Adres | Uwagi |
 |---|---|---|
-| Grafana 12.3.1 | http://localhost:3000 | admin / admin, folder „Automation (dev)”, źródło `influxdb-dev` |
+| Grafana 12.3.1 | http://localhost:3000 | admin / admin, folder „Automation (dev)”, źródła `influxdb-dev` (baza `metrics`) i `influxdb-mf` (baza `mfmetrics`, blueprinty MF) |
 | InfluxDB 1.8 | http://localhost:8086 | baza `metrics` |
 | Mailpit | http://localhost:8025 | wszystkie wysłane maile, zakładka *HTML Check* = zgodność z Outlookiem |
 | Aplikacja | http://localhost:3001 | klucz API: `APP_API_KEY` w `.env.dev` |

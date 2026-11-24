@@ -67,6 +67,14 @@ export function lastCrossing(points: readonly DataPoint[], threshold: number, ev
     return null;
 }
 
+/** Rozjaśnienie koloru (mieszanie z bielą): 0 - bez zmian, 1 - biały */
+export function lighten(hex: string, factor: number): string {
+    return '#' + [1, 3, 5].map(i => {
+        const v = parseInt(hex.slice(i, i + 2), 16);
+        return Math.round(v + (255 - v) * factor).toString(16).padStart(2, '0');
+    }).join('');
+}
+
 /** Ciemniejszy odcień koloru hex - seria pochodna odróżnia się od źródłowej */
 export function darken(hex: string, factor = 0.35): string {
     const channels = [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - factor)));

@@ -20,6 +20,10 @@ niepotwierdzone i co dalej.
 
 Dokumentacja użytkowa jest w [docs/README.md](README.md).
 
+Powiązane projekty (MF/HSM_monitoring, planowany mf-loader, grafana_plugin): stan, decyzje i podział
+odpowiedzialności we wspólnym pliku `~/Documents/projects/mainframe_praca/POWIAZANE_PROJEKTY.md` (poza repozytoriami).
+Od 2026-11-12 blueprint może wskazać **szablon dashboardu** (`dashboardTemplate`): pierwszy jest `mf_hsm`.
+
 ## Historia (w skrócie)
 
 | Etap | Co powstało |
@@ -42,6 +46,9 @@ Dokumentacja użytkowa jest w [docs/README.md](README.md).
 | Raporty v3 | porównanie z poprzednim okresem, rankingi (najszybciej rosnące), wykresy i rankingi z blueprintu, „wymaga uwagi”, sekcje `{{#IF}}`, raport alarmowy (`onlyIfAttention`) |
 | Prognozy | raporty z prognozą największej zajętości na 5 lat: EDA, trend (4 modele), EVT (POT/GPD), punkty zmiany, Monte Carlo ze zmianami reżimu, backtest |
 | Utrzymanie | log JSON Lines z rotacją i identyfikatorem operacji (`op`) dla każdej operacji; `/metrics` (Prometheus); `doctor` i `/health/ready`; OpenAPI + Swagger UI (`/api/docs`) z walidatorów zod |
+| Szablony + alerty (2026-11-13) | alert dla blueprintu z `dashboardTemplate` (`alert.panelTitle`, reguła na dashboard), `alert.noDataState` / `execErrState`, `inactiveAfterHours: 0`, zmienne dashboardu w wykresach maila; źródło danych `influxdb-mf` (baza `mfmetrics`) dla blueprintów MF |
+| Wygląd raportów (2026-11-24) | nowy `report.css`, tabele na całą szerokość i na środku, kolory wartości, raport 960 px, próbki elementów `templates/report/samples/` (`npm run samples`) |
+| Porównanie z latami (2026-11-24) | `compare: { "years": N }` na wykresie i raporcie: ten sam okres w poprzednich latach na wykresie i w tabeli (r/r, HTML i PDF); długie tabele wykresów w PDF dzielone między strony |
 
 ## Kluczowe decyzje
 
@@ -92,6 +99,9 @@ Dokumentacja użytkowa jest w [docs/README.md](README.md).
 - Zmiana `panelTitle` w blueprincie tworzy nowe panele obok starych (dopasowanie po tytule); stare trzeba usunąć
   ręcznie. `--prune` usuwa tylko panele o tytułach, które blueprint nadal generuje.
 - Usunięcie sekcji `alert` z blueprintu nie usuwa istniejących reguł.
+- Zmienne dashboardu w wykresach poza Grafaną: „All” bez `allValue` to `.*` (Grafana wstawia listę wszystkich wartości),
+  pojedyncza wartość nie jest escapowana pod regex. Wystarcza dla zmiennych typu tag (`host_id`), nie dla wartości
+  ze znakami specjalnymi regex.
 - Metryki są w pamięci procesu serwera (zerują się po restarcie); operacje CLI są tylko w logu.
 - Webhook jest otwarty, jeśli nie ustawiono `WEBHOOK_AUTH_TOKEN` / `WEBHOOK_BASIC_*` (doctor ostrzega).
 - Kolejka działa w jednym procesie serwera; kilka serwerów na tym samym pliku SQLite nie było testowanych.

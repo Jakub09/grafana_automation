@@ -3,7 +3,7 @@ import { NewPanel } from '../dashboard/dashboard';
 import { Panel, PanelQuery, refIdFor } from '../dashboard/panel';
 
 export type PlanActionType =
-    | 'create-dashboard' | 'delete-dashboard'
+    | 'create-dashboard' | 'delete-dashboard' | 'move-dashboard'
     | 'add-panel' | 'add-summary' | 'update-panel' | 'prune-series' | 'remove-panel' | 'relayout' | 'update-rule-group'
     | 'update-dashboard'
     | 'create-rule' | 'update-rule' | 'delete-rule' | 'pause-rule' | 'resume-rule';
@@ -112,9 +112,10 @@ export function pruneQueries(current: readonly PanelQuery[], inactive: ReadonlyS
     return { queries: current.filter(q => !inactive.has(queryKey(q))).map(q => ({ ...q })), changes };
 }
 
-const PANEL_FIELDS = ['unit', 'axisLabel', 'min', 'max', 'thresholds', 'spanNulls', 'minInterval'] as const;
+const PANEL_FIELDS = ['datasourceUid', 'unit', 'axisLabel', 'min', 'max', 'thresholds', 'spanNulls', 'minInterval'] as const;
 /** Pola porównywane tylko wtedy, gdy ustawia je blueprint (inaczej zostaje ustawienie z Grafany) */
-const OPTIONAL_FIELDS: ReadonlySet<string> = new Set(['spanNulls', 'minInterval']);
+// datasourceUid: zmiana źródła danych blueprintu (np. baza mfmetrics -> "influxdb-mf") przełącza istniejące panele z --update
+const OPTIONAL_FIELDS: ReadonlySet<string> = new Set(['datasourceUid', 'spanNulls', 'minInterval']);
 type PanelField = typeof PANEL_FIELDS[number];
 
 /**
@@ -123,7 +124,7 @@ type PanelField = typeof PANEL_FIELDS[number];
  */
 export function diffPanel(
     panel: Panel, desired: Omit<NewPanel, 'gridPos'>, keep: ReadonlySet<string> = new Set(),
-    fields: readonly PanelField[] = ['unit', 'axisLabel', 'spanNulls', 'minInterval'],
+    fields: readonly PanelField[] = ['datasourceUid', 'unit', 'axisLabel', 'spanNulls', 'minInterval'],
 ) {
     const changes: FieldChange[] = [];
     const update: Partial<Pick<NewPanel, PanelField | 'queries'>> = {};
@@ -145,7 +146,7 @@ export function diffPanel(
 export const SUMMARY_FIELDS = PANEL_FIELDS;
 
 const RULE_FIELDS = [
-    'title', 'ruleGroup', 'query', 'nodes', 'conditionRefId', 'lookbackSeconds', 'pendingPeriod', 'labels', 'summary', 'receiver', 'notification', 'showOnChart', 'valueUnit', 'panelLabel', 'panelTitlePattern',
+    'title', 'folderUid', 'ruleGroup', 'datasourceUid', 'query', 'nodes', 'conditionRefId', 'lookbackSeconds', 'pendingPeriod', 'labels', 'summary', 'receiver', 'notification', 'noDataState', 'execErrState', 'showOnChart', 'valueUnit', 'panelLabel', 'panelTitlePattern',
 ] as const;
 
 /** Różnice między istniejącą regułą a regułą wyliczoną z blueprintu */
@@ -174,6 +175,7 @@ export function describeAction(action: PlanAction): string {
     const label: Record<PlanActionType, string> = {
         'create-dashboard': 'nowy dashboard',
         'delete-dashboard': 'usunięcie dashboardu',
+        'move-dashboard': 'przeniesienie dashboardu do innego folderu',
         'add-panel': 'nowy panel',
         'add-summary': 'panel podsumowania',
         'update-panel': 'zmiana panelu',

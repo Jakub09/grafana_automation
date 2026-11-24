@@ -4,41 +4,79 @@
  * Przy generowaniu aplikacja przepisuje style do atrybutów style="..." (Outlook pomija klasy i <style>),
  * a background-color / width komórek tabel także do bgcolor / width. PDF ma własny układ (bez CSS).
  * Obsługiwane selektory: znacznik, .klasa, #id, ich połączenia i potomek (".a .b"); @media zostaje w <style>.
+ * Zmienne CSS (var(--x)), flex i grid nie działają w Outlooku - kolory są wpisane wprost (paleta niżej).
  * Wszystkie klasy aplikacji mają prefiks "ga-".
+ *
+ * PODGLĄD: otwórz w przeglądarce templates/report/samples/index.html (wszystkie elementy raportu), zmień ten plik
+ * i odśwież stronę. Próbki odtwarza "npm run samples".
+ *
+ * PALETA (kolor zmienia się w całym pliku przez "znajdź i zamień"):
+ *   #244c80 granat          - nagłówek raportu, nagłówki tabel, tytuły
+ *   #3b5779 granat jaśniejszy - tytuły tabel, kolumna sortowania w nagłówku
+ *   #cf6e6e złoto           - linie akcentu
+ *   #121920 tekst           #424f5e tekst drugorzędny
+ *   #D5DFEA ramki tabel     #EBF1F7 linie wierszy
+ *   #F8FAFC co drugi wiersz #F0F5FB kolumna sortowania   #F5F8FB tło strony
+ *   #3b5779 wzrost          #cf6e6e spadek / dobrze      #cf6e6e źle / wymaga uwagi
  */
 
 /* --- Strona i nagłówek (szablony raportów) --- */
-body { margin: 0; padding: 0; background-color: #f3f4f6; }
-.ga-bg { background-color: #f3f4f6; }
+body { margin: 0; padding: 0; background-color: #F5F8FB; }
+.ga-bg { background-color: #F5F8FB; }
 .ga-outer { padding: 24px 8px; }
 .ga-container { background-color: #ffffff; }
-.ga-header { background-color: #1F60C4; color: #ffffff; padding: 16px 24px; font-family: Arial, Helvetica, sans-serif; }
-.ga-header-title { font-size: 20px; font-weight: bold; }
-.ga-header-subtitle { font-size: 13px; margin-top: 4px; }
-.ga-content { padding: 20px 24px; font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.5; color: #111827; }
+.ga-header { background-color: #244c80; color: #ffffff; padding: 22px 24px; border-bottom: 4px solid #cf6e6e; font-family: Arial, Helvetica, sans-serif; }
+.ga-header-title { font-size: 22px; font-weight: bold; }
+.ga-header-subtitle { font-size: 13px; margin-top: 6px; color: #C9D6E6; }
+.ga-content { padding: 24px; font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.5; color: #121920; }
 .ga-description { margin: 0 0 16px; }
-.ga-heading { font-size: 17px; margin: 24px 0 8px; }
+.ga-heading { font-family: Arial, Helvetica, sans-serif; font-size: 18px; margin: 28px 0 8px; color: #244c80; }
 
 /* --- Wykresy (generowane przez aplikację) --- */
-.ga-section-title { margin: 24px 0 2px; font-family: Arial, Helvetica, sans-serif; font-size: 16px; }
-.ga-section-period { margin: 0 0 8px; font-family: Arial, Helvetica, sans-serif; font-size: 12px; color: #6b7280; }
-.ga-chart-img { display: block; width: 760px; max-width: 100%; height: auto; border: 1px solid #e5e7eb; }
-.ga-no-data { padding: 16px; border: 1px dashed #9ca3af; color: #6b7280; }
-.ga-notes { margin: 4px 0 16px; padding-left: 18px; font-family: Arial, Helvetica, sans-serif; font-size: 13px; color: #374151; }
-.ga-note { margin: 2px 0; }
+.ga-section-title { margin: 36px 0 4px; font-family: Arial, Helvetica, sans-serif; font-size: 18px; color: #244c80; }
+.ga-section-period { margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid #D5DFEA; font-family: Arial, Helvetica, sans-serif; font-size: 12px; color: #424f5e; }
+.ga-chart-img { display: block; width: 910px; max-width: 100%; height: auto; border: 1px solid #D5DFEA; }
+.ga-no-data { padding: 18px; border: 1px dashed #8C9BAF; background-color: #F8FAFC; color: #424f5e; text-align: center; }
+.ga-notes { margin: 10px 0 16px; padding-left: 20px; font-family: Arial, Helvetica, sans-serif; font-size: 13px; color: #121920; }
+.ga-note { margin: 4px 0; }
 
-/* --- Tabele (statystyki, rankingi, prognozy): pierwsza kolumna do lewej, liczby do prawej --- */
-.ga-table { border-collapse: collapse; font-size: 13px; margin: 8px 0 24px; }
-.ga-th { padding: 4px 10px; border-bottom: 1px solid #e5e7eb; text-align: right; background-color: #f3f4f6; }
-.ga-td { padding: 4px 10px; border-bottom: 1px solid #e5e7eb; text-align: right; }
-.ga-text { text-align: left; }
-.ga-table-title { margin: 16px 0 4px; font-family: Arial, Helvetica, sans-serif; font-size: 13px; }
-.ga-table-title-main { font-size: 14px; }
-.ga-forecast-series { margin: 24px 0 6px; font-family: Arial, Helvetica, sans-serif; font-size: 15px; }
+/*
+ * --- Tabele (statystyki, rankingi, prognozy) ---
+ * .ga-table        cała tabela: szerokość i położenie (wyśrodkowana; np. width: 80% też zostaje na środku)
+ * .ga-table-wide   dodatkowo, gdy tabela ma 8 lub więcej kolumn (mniejsza czcionka, żeby się zmieściła)
+ * .ga-tr-alt       co drugi wiersz
+ * .ga-th, .ga-td   komórki nagłówka i treści; .ga-text - kolumny tekstowe (do lewej), reszta do prawej
+ * .ga-group        pierwszy wiersz grupy (bieżący rok w porównaniu z poprzednimi latami; te tabele nie mają .ga-tr-alt)
+ * .ga-sorted       kolumna, według której ułożony jest ranking (z ▼)
+ */
+.ga-table { width: 100%; margin: 12px auto 32px; border-collapse: collapse; border: 1px solid #D5DFEA; }
+.ga-th { padding: 12px 14px; background-color: #21416b; border-top: 3px solid #cf6e6e; color: #ffffff; text-align: right; vertical-align: bottom; font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.3; font-weight: bold; }
+.ga-td { padding: 11px 14px; border-bottom: 1px solid #EBF1F7; color: #121920; text-align: right; vertical-align: middle; font-family: Arial, Helvetica, sans-serif; font-size: 15px; line-height: 1.35; }
+.ga-tr-alt .ga-td { background-color: #F8FAFC; }
+.ga-group .ga-td { background-color: #F0F5FB; border-top: 2px solid #D5DFEA; font-weight: bold; }
+.ga-table .ga-text { text-align: left; }
+.ga-td.ga-text { color: #244c80; font-weight: bold; }
+.ga-th.ga-sorted { background-color: #3b5779; }
+.ga-table .ga-td.ga-sorted { background-color: #F0F5FB; font-weight: bold; }
+.ga-table-wide .ga-th { padding: 11px 8px; font-size: 13px; }
+.ga-table-wide .ga-td { padding: 11px 8px; font-size: 14px; }
+
+/* Kolory wartości w komórkach */
+.ga-td.ga-num { white-space: nowrap; }
+.ga-td.ga-up { color: #3b5779; }
+.ga-td.ga-down { color: #cf6e6e; }
+.ga-td.ga-good { color: #cf6e6e; font-weight: bold; }
+.ga-td.ga-bad { color: #cf6e6e; font-weight: bold; }
+.ga-td.ga-muted { color: #424f5e; }
+
+/* Tytuły nad tabelami prognoz */
+.ga-table-title { margin: 24px 0 6px; padding-left: 10px; border-left: 4px solid #cf6e6e; font-family: Arial, Helvetica, sans-serif; font-size: 14px; color: #3b5779; }
+.ga-table-title-main { font-size: 16px; }
+.ga-forecast-series { margin: 36px 0 10px; padding: 10px 14px; background-color: #F0F5FB; font-family: Arial, Helvetica, sans-serif; font-size: 17px; color: #244c80; }
 
 /* --- Ramka "Wymaga uwagi" --- */
-.ga-attention { margin: 8px 0 20px; }
-.ga-attention-box { background-color: #FEF2F2; border-left: 4px solid #C4162A; padding: 10px 14px; font-family: Arial, Helvetica, sans-serif; }
-.ga-attention-title { font-size: 15px; font-weight: bold; color: #991B1B; }
-.ga-attention-list { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: #111827; }
-.ga-attention-item { margin: 3px 0; }
+.ga-attention { margin: 8px 0 24px; }
+.ga-attention-box { background-color: #FBF0F1; border: 1px solid #E8C9CD; border-left: 5px solid #cf6e6e; padding: 14px 18px; font-family: Arial, Helvetica, sans-serif; }
+.ga-attention-title { font-size: 16px; font-weight: bold; color: #cf6e6e; }
+.ga-attention-list { margin: 8px 0 0; padding-left: 20px; font-size: 14px; color: #121920; }
+.ga-attention-item { margin: 4px 0; }

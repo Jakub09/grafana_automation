@@ -33,6 +33,10 @@ export interface AlertPolicy {
     labels: Record<string, string>;
     receiver?: string;
     notification?: NotificationSettings;
+    /** Stan reguły przy braku danych (domyślnie NoData); OK - brak danych to nie problem (np. tylko rzadkie zdarzenia) */
+    noDataState?: NoDataState;
+    /** Stan reguły przy błędzie zapytania (domyślnie Error) */
+    execErrState?: ExecErrState;
 }
 
 /**
@@ -100,8 +104,8 @@ export interface AlertRuleProps {
 }
 
 export type AlertRuleChanges = Partial<Pick<AlertRuleProps,
-    'title' | 'query' | 'nodes' | 'conditionRefId' | 'lookbackSeconds' | 'condition' | 'pendingPeriod' | 'labels' | 'summary'
-    | 'receiver' | 'notification' | 'noDataState' | 'execErrState' | 'ruleGroup' | 'showOnChart' | 'valueUnit' | 'panelLabel' | 'panelTitlePattern'>>;
+    'title' | 'datasourceUid' | 'query' | 'nodes' | 'conditionRefId' | 'lookbackSeconds' | 'condition' | 'pendingPeriod' | 'labels' | 'summary'
+    | 'receiver' | 'notification' | 'noDataState' | 'execErrState' | 'ruleGroup' | 'folderUid' | 'showOnChart' | 'valueUnit' | 'panelLabel' | 'panelTitlePattern'>>;
 
 export interface PanelAlertContext {
     folderUid?: string;
@@ -122,7 +126,10 @@ export class AlertRule {
     private constructor(private props: AlertRuleProps) {}
 
     public static create(props: Omit<AlertRuleProps, 'managed' | 'passthrough'>): AlertRule {
-        const full: AlertRuleProps = { ...props, managed: true };
+        // jedno zapytanie A to kształt standardowy (tak regułę odczytuje mapper Grafany) - bez "nodes", bez fałszywych różnic
+        const { nodes, conditionRefId, ...rest } = props;
+        const single = nodes?.length === 1 && nodes[0].type !== 'math' && nodes[0].refId === 'A' && (conditionRefId ?? 'A') === 'A';
+        const full: AlertRuleProps = single ? { ...rest, query: nodes[0].query, managed: true } : { ...props, managed: true };
         AlertRule.validate(full);
         return new AlertRule(full);
     }
@@ -159,8 +166,8 @@ export class AlertRule {
             isPaused: false,
             receiver: policy.receiver,
             ...(policy.receiver && policy.notification ? { notification: { ...policy.notification } } : {}),
-            noDataState: 'NoData',
-            execErrState: 'Error',
+            noDataState: policy.noDataState ?? 'NoData',
+            execErrState: policy.execErrState ?? 'Error',
             showOnChart: ctx.showOnChart ?? true,
             ...(ctx.valueUnit ? { valueUnit: ctx.valueUnit } : {}),
             panelLabel: ctx.panelLabel,
@@ -178,8 +185,25 @@ export class AlertRule {
         if (!query) {
             throw new ValidationError(`Panel "${panel.title}" nie ma zapytań, na których można oprzeć alert`);
         }
+        return AlertRule.forDashboardPanel(
+            { uid: dashboard.uid, title: dashboard.title, folderUid: dashboard.folderUid },
+            { id: panel.id, title: panel.title, datasourceUid: panel.datasourceUid },
+            policy, { ...ctx, query },
+        );
+    }
+
+    /**
+     * Reguła powiązana z panelem (__dashboardUid__ / __panelId__) bez modelu dashboardu - np. panel dashboardu
+     * z szablonu (dokument JSON). Źródło danych panelu będące zmienną ("${ds}") ustępuje ctx.datasourceUid.
+     */
+    public static forDashboardPanel(
+        dashboard: { uid: string; title: string; folderUid?: string },
+        panel: { id: number; title: string; datasourceUid?: string },
+        policy: AlertPolicy, ctx: Omit<PanelAlertContext, 'refId'> & { query: string },
+    ): AlertRule {
         const folderUid = ctx.folderUid ?? dashboard.folderUid;
-        const datasourceUid = panel.datasourceUid ?? ctx.datasourceUid;
+        const panelDatasource = panel.datasourceUid && !panel.datasourceUid.includes('$') ? panel.datasourceUid : undefined;
+        const datasourceUid = panelDatasource ?? ctx.datasourceUid;
         if (!folderUid) throw new ValidationError('Brak folderu dla reguły alertu (GRAFANA_FOLDER_UID)');
         if (!datasourceUid) throw new ValidationError('Brak źródła danych dla reguły alertu (INFLUXDB_DATASOURCE_UID)');
 
@@ -189,7 +213,7 @@ export class AlertRule {
             folderUid,
             ruleGroup: policy.ruleGroup,
             datasourceUid,
-            query,
+            query: ctx.nodes?.find(n => n.type !== 'math')?.query ?? ctx.query,
             ...(ctx.nodes?.length ? { nodes: ctx.nodes.map(n => ({ ...n })), conditionRefId: ctx.conditionRefId ?? ctx.nodes[ctx.nodes.length - 1].refId } : {}),
             lookbackSeconds: policy.lookbackSeconds,
             condition: { ...policy.condition },
@@ -201,8 +225,8 @@ export class AlertRule {
             isPaused: false,
             receiver: policy.receiver,
             ...(policy.receiver && policy.notification ? { notification: { ...policy.notification } } : {}),
-            noDataState: 'NoData',
-            execErrState: 'Error',
+            noDataState: policy.noDataState ?? 'NoData',
+            execErrState: policy.execErrState ?? 'Error',
             showOnChart: ctx.showOnChart ?? true,
             ...(ctx.valueUnit ? { valueUnit: ctx.valueUnit } : {}),
         });

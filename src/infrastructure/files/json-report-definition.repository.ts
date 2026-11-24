@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
-    BlueprintChartSource, ReportChartSource, ReportDefinition, ReportQuery, ReportRankingDefinition,
+    BlueprintChartSource, ReportChartSource, ReportComparison, ReportDefinition, ReportQuery, ReportRankingDefinition,
 } from '../../domain/reporting/report-definition';
 import { ReportDefinitionRepository } from '../../domain/reporting/report-definition.repository';
 import { ValidationError } from '../../shared/errors';
@@ -94,9 +94,7 @@ export class JsonReportDefinitionRepository implements ReportDefinitionRepositor
                 const queries = fileQueries && toReportQueries(fileQueries);
                 return {
                 ...chart,
-                compare: compare === undefined ? undefined
-                    : typeof compare === 'string' ? { period: compare, overlay: true, label: 'poprzedni okres' }
-                    : { period: compare.period, overlay: compare.overlay, label: compare.label ?? 'poprzedni okres' },
+                compare: toComparison(compare ?? data.compare),
                 source: sourceOf({ queries, panel, blueprint, dashboards, panels, includeInactive }, layout) as ReportChartSource,
             };
             }),
@@ -107,6 +105,16 @@ export class JsonReportDefinitionRepository implements ReportDefinitionRepositor
             })),
         });
     }
+}
+
+type FileComparison = false | string | { period: string; overlay: boolean; label?: string } | { years: number; overlay: boolean; label: string };
+
+/** "compare" z pliku -> domena; false - wykres bez porównania mimo ustawienia na poziomie raportu */
+function toComparison(compare: FileComparison | undefined): ReportComparison | undefined {
+    if (!compare) return undefined;
+    if (typeof compare === 'string') return { period: compare, overlay: true, label: 'poprzedni okres' };
+    if ('years' in compare) return compare;
+    return { period: compare.period, overlay: compare.overlay, label: compare.label ?? 'poprzedni okres' };
 }
 
 type FileChartQuery = {

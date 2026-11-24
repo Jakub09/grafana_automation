@@ -79,6 +79,7 @@ const TEMPLATE = '{{#IF ATTENTION}}<div id="uwaga">{{ATTENTION}}</div>{{#ELSE}}<
 
 test('Raport: porównanie z poprzednim okresem (seria nałożona, kolumny w tabeli), ranking, "wymaga uwagi" w temacie i treści', async () => {
     const def = definition({
+        timeRange: { from: '2026-10-07 12:00', to: '2026-10-14 12:00' }, // stałe daty - wartości rosną z czasem
         charts: [{
             id: 'sg1', title: 'SG1', unit: 'decgbytes',
             compare: { period: 'previous', overlay: true, label: 'poprzedni tydzień' },
@@ -117,6 +118,66 @@ test('Raport: porównanie z poprzednim okresem (seria nałożona, kolumny w tabe
     assert.match(mail.sent[0].html, /<div id="uwaga">.*Wymaga uwagi \(2\)/s);
     assert.match(mail.sent[0].html, /Najszybciej rosnące SG<\/h3>/);
     assert.deepEqual(doc.attention.length, 2);
+});
+
+test('Porównanie z poprzednimi latami: zapytania o te same daty, serie na bieżącej osi, wiersz tabeli na rok, zmiana r/r, grupy w HTML', async () => {
+    const def = definition({
+        timeRange: { from: '2026-09-01', to: '2026-09-30' },
+        charts: [{
+            id: 'sg', title: 'SG', unit: 'decgbytes', interval: '1d', compare: { years: 2, overlay: true, label: 'wrzesień {year}' },
+            source: { type: 'queries', queries: [{ alias: '$tag_SGN', query: 'SELECT groups=SG1:2,SG2:-1 base=5000 WHERE $timeFilter' }] },
+        }],
+    });
+    const { service, writer, metrics } = setup(def, '{{CHARTS}}');
+    await service.run('r');
+
+    const ranges = metrics.queries.map(q => q.match(/time >= (\d+)ms AND time <= (\d+)ms/)!.slice(1).map(Number));
+    assert.deepEqual(ranges, [2026, 2025, 2024].map(y => [new Date(y, 8, 1).getTime(), new Date(y, 9, 1).getTime() - 1]));
+
+    const { chart, table } = writer.requests[0].document.sections[0];
+    assert.deepEqual(chart!.series.map(s => s.label), ['SG1', 'SG2', ...['2025', '2024'].flatMap(y => [`SG1 (wrzesień ${y})`, `SG2 (wrzesień ${y})`])]);
+    // te same daty na osi (2024 jest przestępny: stałe przesunięcie w ms dałoby inny dzień niż kalendarzowe)
+    assert.deepEqual(chart!.series[4].points.map(p => p.timestamp), chart!.series[0].points.map(p => p.timestamp));
+    const [sg1, , sg1y1, , sg1y2] = chart!.series;
+    assert.ok(new Set([sg1.color, sg1y1.color, sg1y2.color]).size === 3 && sg1y2.style.dashed, 'każdy rok w innym odcieniu');
+
+    assert.deepEqual(table!.headers.slice(0, 2), ['Seria', 'Okres']);
+    assert.deepEqual(table!.headers.slice(-2), ['Zmiana średniej r/r', 'Zmiana średniej do: wrzesień 2026']);
+    assert.deepEqual(table!.rows.map(r => r.slice(0, 2)), [
+        ['SG1', 'wrzesień 2026'], ['', 'wrzesień 2025'], ['', 'wrzesień 2024'], ['SG2', 'wrzesień 2026'], ['', 'wrzesień 2025'], ['', 'wrzesień 2024']]);
+    // SG1 +2 GB/dobę: 365 dni = +730 GB r/r, do 2 lat wstecz 2 · 730 = 1460 GB (1.09.2024 -> 1.09.2026 to 730 dni)
+    assert.match(table!.rows[0].at(-2)!, /^\+0,71 \(\+\d/);
+    assert.deepEqual([table!.rows[0].at(-1), table!.rows[2].at(-2)], ['', '']);
+    assert.match(table!.rows[2].at(-1)!, /^\+1,43 \(/);
+    assert.match(table!.rows[4].at(-1)!, /^−0,36 \(/);
+
+    const { html } = writer.requests[0];
+    assert.equal(html.match(/<tr class="ga-group">/g)!.length, 2);
+    assert.ok(!html.includes('ga-tr-alt'));
+
+    assert.throws(() => definition({ charts: [{ ...def.charts[0], compare: { years: 0, overlay: true, label: '{year}' } }] }), /"years"/);
+    assert.throws(() => definition({ charts: [{ ...def.charts[0], compare: { years: 2, overlay: true, label: 'lata' } }] }), /\{year\}/);
+});
+
+test('Porównanie z poprzednimi latami: brak historii - "brak danych" w tabeli, bez serii; overlay: false - tylko tabela', async () => {
+    const run = async (overlay: boolean, years: number) => {
+        const def = definition({
+            timeRange: { from: '2026-09-01', to: '2026-09-30' },
+            charts: [{ id: 'sg', title: 'SG', compare: { years, overlay, label: '{year}' }, source: { type: 'queries', queries: [{ alias: 'SG1', query: 'SELECT rate=1 WHERE $timeFilter' }] } }],
+        });
+        const { service, writer, metrics } = setup(def, '{{CHARTS}}');
+        const query = metrics.query.bind(metrics);
+        metrics.query = async q => (Number(q.match(/time >= (\d+)/)![1]) < Date.UTC(2025, 0, 1) ? [] : query(q)); // retencja: od 2025
+        await service.run('r');
+        return writer.requests[0].document.sections[0];
+    };
+    const withOverlay = await run(true, 2);
+    assert.deepEqual(withOverlay.chart!.series.map(s => s.label), ['SG1', 'SG1 (2025)']);
+    assert.deepEqual(withOverlay.table!.rows[2].slice(1, 3), ['2024', 'brak danych']);
+    assert.deepEqual([withOverlay.table!.rows[1].at(-2), withOverlay.table!.rows[2].at(-1)], ['–', '–']);
+    const tableOnly = await run(false, 1);
+    assert.deepEqual(tableOnly.chart!.series.map(s => s.label), ['SG1']);
+    assert.equal(tableOnly.table!.headers.at(-1), 'Zmiana średniej r/r', 'jeden rok - bez kolumny "do bieżącego"');
 });
 
 test('Raport z email.onlyIfAttention: bez pozycji "wymaga uwagi" pliki powstają, e-mail nie wychodzi', async () => {
@@ -378,4 +439,22 @@ test('Plik raportu: zapytania wykresu jak w Grafanie - domyślne refId, źródł
 
     await fsp.writeFile(path.join(dir, 'r', 'report.json'), JSON.stringify(base([{ alias: 'A1', query: 'SELECT 1' }, { expression: '$Z + 1' }])));
     await assert.rejects(new JsonReportDefinitionRepository(dir).findById('r'), /nieistniejącego zapytania Z/);
+});
+
+test('Plik raportu: "compare" raportu jest domyślne dla wykresów, wykres je nadpisuje albo wyłącza (false); label bez {year} to błąd', async () => {
+    const { JsonReportDefinitionRepository } = await import('../../src/infrastructure/files/json-report-definition.repository.js');
+    const fs = await import('node:fs/promises');
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'compare-'));
+    await fs.mkdir(path.join(dir, 'r'));
+    const write = (compare: unknown, charts: object[]) => fs.writeFile(path.join(dir, 'r', 'report.json'), JSON.stringify({
+        title: 'R', compare, charts: charts.map((c, i) => ({ id: `c${i}`, queries: [{ alias: 'A', query: 'SELECT 1 WHERE $timeFilter' }], ...c })),
+    }));
+    await write({ years: 3 }, [{}, { compare: 'previous' }, { compare: false }, { compare: { years: 1, overlay: false, label: 'rok {year}' } }]);
+    const loaded = (await new JsonReportDefinitionRepository(dir).findById('r'))!;
+    assert.deepEqual(loaded.charts.map(c => c.compare), [
+        { years: 3, overlay: true, label: '{year}' }, { period: 'previous', overlay: true, label: 'poprzedni okres' }, undefined,
+        { years: 1, overlay: false, label: 'rok {year}' },
+    ]);
+    await write({ years: 3, label: 'lata' }, [{}]);
+    await assert.rejects(new JsonReportDefinitionRepository(dir).findById('r'), /compare/);
 });

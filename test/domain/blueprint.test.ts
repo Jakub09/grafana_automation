@@ -164,3 +164,30 @@ test('panelQueries i alert.queries: C = A (USED.GB) / B (TOTAL.GB) w panelu i w 
     assert.throws(() => new Blueprint({ ...blueprint.props, panelQueries: [{ refId: 'A', query: '$A / $Z', type: 'math' }] }), /nieistniejącego Z/);
     assert.throws(() => new Blueprint({ ...blueprint.props, alert: { ...blueprint.props.alert!, conditionRefId: 'X' } }), /conditionRefId/);
 });
+
+test('Stałe panele (panels): ta sama lista paneli na każdym dashboardzie, znaczniki {dashboard}, wyrażenia; walidacja', () => {
+    const panels = [
+        { title: 'Pamięć {dashboard}', unit: 'bytes', min: 0, queries: [{ refId: 'A', alias: 'Heap', query: `SELECT max("HeapAlloc") FROM "runtime" WHERE "hostname" = '{dashboard}' AND $timeFilter GROUP BY time($__interval)` }] },
+        { title: 'Czas', unit: 'ms', queries: [
+            { refId: 'A', query: 'SELECT 1', hidden: true }, { refId: 'B', query: 'SELECT 2', hidden: true },
+            { refId: 'C', alias: 'Średnio', query: '$A / $B / 1000000', type: 'math' as const },
+        ] },
+    ];
+    const blueprint = new Blueprint({ ...base, measurement: 'runtime', grouping: { dashboardTag: 'hostname', panelTag: 'hostname' }, panels });
+    const keys = ['runtime,hostname=srv1', 'runtime,hostname=srv2'];
+    const tree = SchemaTree.fromSeriesKeys('runtime', keys, blueprint.grouping, [{ hostname: 'srv1' }]);
+    const plan = planProvisioning(tree, blueprint, 'ds');
+    assert.deepEqual(plan.map(d => [d.name, d.active, d.panels.map(p => [p.panel.title, p.active])]), [
+        ['srv1', true, [['Pamięć srv1', true], ['Czas', true]]],
+        ['srv2', false, [['Pamięć srv2', false], ['Czas', false]]],
+    ]);
+    const [mem, time] = plan[0].panels.map(p => p.panel);
+    assert.equal(mem.queries[0].query, `SELECT max("HeapAlloc") FROM "runtime" WHERE "hostname" = 'srv1' AND $timeFilter GROUP BY time($__interval)`);
+    assert.deepEqual([mem.unit, mem.min, time.unit], ['bytes', 0, 'ms']);
+    assert.deepEqual(time.queries.map(q => [q.refId, q.type ?? 'influx', Boolean(q.hidden)]), [['A', 'influx', true], ['B', 'influx', true], ['C', 'math', false]]);
+    assert.equal(plan[0].panels[0].alert, undefined);
+
+    assert.throws(() => new Blueprint({ ...base, panels: [panels[0], panels[0]] }), /zduplikowany tytuł/);
+    assert.throws(() => new Blueprint({ ...base, panels: [{ title: 'X', queries: [{ refId: 'A', query: '$B', type: 'math' }] }] }), /nieistniejącego B/);
+    assert.throws(() => new Blueprint({ ...base, panels, alert: { condition: { threshold: 1, evaluator: 'gt', reducer: 'last' }, pendingPeriod: '5m', lookbackSeconds: 600, ruleGroup: 'g', labels: {}, interval: '5m' } }), /nie łączą się/);
+});

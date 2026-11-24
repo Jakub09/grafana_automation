@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <title>Prognoza - wnioski</title>
+  <!-- Próbka z "npm run samples" (tools/report-samples.ts) - plik jest nadpisywany. Wygląd zmieniaj w templates/report/report.css. -->
+  <link rel="stylesheet" href="../report.css">
+  <style>
+  .probka-opis { max-width: 960px; margin: 0 auto; padding: 20px 8px 0; font: 13px/1.6 Arial, Helvetica, sans-serif; color: #444; }
+  .probka-opis code { font-family: Consolas, monospace; background: #fff; border: 1px solid #ccc; padding: 0 4px; }
+  .probka-opis h1 { font-size: 18px; margin: 0 0 4px; color: #111; }
+  .probka-opis h2 { font-size: 15px; margin: 0; color: #111; }
+</style>
+</head>
+<body>
+<div class="probka-opis"><h1>Prognoza - wnioski</h1>Klasy: <code>.ga-note</code> <code>.ga-notes</code><br><a href="index.html">wszystkie próbki</a></div>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="ga-bg"><tr><td align="center" class="ga-outer">
+<table role="presentation" width="960" cellspacing="0" cellpadding="0" border="0" class="ga-container"><tr>
+
+<!-- ELEMENT: Prognoza - wnioski -->
+<td class="ga-content">
+<ul class="ga-notes">
+    <li class="ga-note">Z prawdopodobieństwem 95% największa zajętość w ciągu 5 lat nie przekroczy 26,32 TB (mediana scenariuszy: 20,94 TB, 1 na 100 scenariuszy: powyżej 29,39 TB).</li>
+    <li class="ga-note">Trend (LOESS (okno 30%)): +6,2 GB/dobę; przedział 90% tempa wg bootstrapu: +6,21 GB/dobę … +6,22 GB/dobę. Sam trend na koniec horyzontu: 20,92 TB.</li>
+    <li class="ga-note">Pojemność 14,65 TB: prawdopodobieństwo przekroczenia w 5 lat - 96,6%; sam trend osiągnie ją ok. 23.01.2029; w scenariuszach z przekroczeniem - mediana 789 dni od dziś.</li>
+    <li class="ga-note">Skoki ponad typową zmienność (EVT, 16 zdarzeń, ξ = -1): skok przekraczany średnio raz na 5 lat ≈ 183 GB (rozkład normalny przewidziałby tylko 60,34 GB).</li>
+    <li class="ga-note">Walidacja historyczna (4 okien po 365 dni): rzeczywiste maksimum mieściło się poniżej P95 prognozy w 25% okien, mediana błędu P50: -4,3%.</li>
+    <li class="ga-note">Zmiana tempa wzrostu: 29.05.2025 (+2,89 GB/dobę → +6,16 GB/dobę).</li>
+    <li class="ga-note">Uwaga: Backtest: rzeczywiste maksimum przekroczyło P95 prognozy w 3 z 4 okien - model może zaniżać ryzyko</li>
+  </ul>
+</td>
+<!-- /ELEMENT -->
+
+</tr></table>
+</td></tr></table>
+</body>
+</html>

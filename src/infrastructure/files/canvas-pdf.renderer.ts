@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import type { CanvasRenderingContext2D } from 'canvas';
-import { ReportDocument } from '../../application/ports';
+import { ReportDocument, ReportTable } from '../../application/ports';
 import { ExternalServiceError } from '../../shared/errors';
 import { drawChart } from '../charting/chart-drawing';
 
@@ -19,6 +19,8 @@ const PAGE_SIZES: Record<PdfOptions['format'], [number, number]> = {
 const FONT = 'Arial';
 const MARGIN = 40;
 const FOOTER = 24;
+/** Tyle wierszy mieści się na stronie A4 poziomo z zapasem */
+const MAX_TABLE_ROWS = 28;
 const COLORS = { header: '#1F60C4', text: '#111827', muted: '#6B7280', border: '#E5E7EB', tableHead: '#F3F4F6' };
 
 /** Fragment układu o znanej wysokości, rysowany od współrzędnej y */
@@ -44,6 +46,8 @@ export class CanvasPdfRenderer {
         const [pageWidth, pageHeight] = options.landscape ? [h, w] : [w, h];
         const canvas = createCanvas(pageWidth, pageHeight, 'pdf');
         const ctx = canvas.getContext('2d');
+        // tekst jako znaki z osadzonym podzbiorem czcionki, a nie krzywe: plik kilka-kilkanaście razy mniejszy, tekst można wyszukać i skopiować
+        ctx.textDrawingMode = 'glyph';
         const contentWidth = pageWidth - 2 * MARGIN;
 
         // 1. Układ: bloki o znanej wysokości, podział na strony
@@ -142,7 +146,7 @@ export class CanvasPdfRenderer {
                 },
             });
             for (const note of section.notes) blocks.push(this.paragraph(ctx, `•  ${note}`, x + 6, width - 6, 9, COLORS.text, 4));
-            if (section.table) blocks.push(this.table(ctx, section.table, x, width));
+            if (section.table) blocks.push(...this.tables(ctx, section.table, x, width));
             blocks.push({ height: 14, draw: () => undefined });
         }
         return blocks;
@@ -225,15 +229,27 @@ export class CanvasPdfRenderer {
         };
     }
 
-    /** Tabela: pierwsze kolumny (tekstowe) do lewej, liczby do prawej */
-    private table(ctx: CanvasRenderingContext2D, table: { headers: string[]; rows: string[][] }, x: number, maxWidth: number, textColumns = 1): Block {
+    /** Długa tabela w częściach z powtórzonym nagłówkiem (blok nie jest dzielony między strony); grupy wierszy zostają razem */
+    private tables(ctx: CanvasRenderingContext2D, table: ReportTable, x: number, width: number): Block[] {
+        const blocks: Block[] = [];
+        for (let from = 0; from === 0 || from < table.rows.length;) {
+            let to = Math.min(table.rows.length, from + MAX_TABLE_ROWS);
+            if (table.grouped && to < table.rows.length) while (to > from + 1 && !table.rows[to][0]) to--;
+            blocks.push(this.table(ctx, { ...table, rows: table.rows.slice(from, to) }, x, width, table.textColumns, table.rows));
+            from = to;
+        }
+        return blocks;
+    }
+
+    /** Tabela: pierwsze kolumny (tekstowe) do lewej, liczby do prawej; szerokości kolumn z wierszy `all` (cała tabela) */
+    private table(ctx: CanvasRenderingContext2D, table: ReportTable, x: number, maxWidth: number, textColumns = 1, all = table.rows): Block {
         const size = 8.5;
         const rowHeight = 15;
         const cellPadding = 6;
         ctx.font = `bold ${size}px ${FONT}`;
         const widths = table.headers.map((h, col) => Math.max(
             ctx.measureText(h).width,
-            ...table.rows.map(r => { ctx.font = `${size}px ${FONT}`; return ctx.measureText(r[col] ?? '').width; }),
+            ...all.map(r => { ctx.font = `${table.grouped && r[0] ? 'bold ' : ''}${size}px ${FONT}`; return ctx.measureText(r[col] ?? '').width; }),
         ) + 2 * cellPadding);
         const total = widths.reduce((a, b) => a + b, 0);
         const scale = total > maxWidth ? maxWidth / total : 1;
@@ -265,7 +281,8 @@ export class CanvasPdfRenderer {
                     c.stroke();
                 };
                 drawRow(table.headers, y, true);
-                table.rows.forEach((row, i) => drawRow(row, y + (i + 1) * rowHeight, false));
+                // pierwszy wiersz grupy (np. bieżący rok) wyróżniony jak nagłówek
+                table.rows.forEach((row, i) => drawRow(row, y + (i + 1) * rowHeight, Boolean(table.grouped && row[0])));
             },
         };
     }

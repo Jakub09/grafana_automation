@@ -58,7 +58,7 @@ Bez opcji robi to, co jest w definicji: zapisuje pliki z `output.formats` i wysy
 
 | Opcja | Działanie |
 |---|---|
-| `--format html,pdf` | formaty plików (nadpisuje `output.formats`); `--format none` = bez plików |
+| `--format html,pdf` | formaty plików (nadpisuje `output.formats`): `html`, `pdf`, `package`; `--format none` = bez plików. `package` to katalog `index.html` + `css/` + `img/` do otwarcia w przeglądarce i poprawiania HTML/CSS ([raporty.md](raporty.md#pliki-wynikowe-output)) |
 | `--output <katalog>` | katalog wyników (nadpisuje `output.directory`) |
 | `--from <czas>` `[--to <czas>]` | zakres **wszystkich** wykresów (nadpisuje zakresy z definicji); `--to` domyślnie `now` |
 | `--no-email` (albo `--dry-run`) | bez wysyłki |
@@ -181,7 +181,7 @@ Pominięte zmiany: 4 - dodaj --update / --prune
 Znaki: `+` utworzenie, `~` zmiana, `-` usunięcie, `‖` pauza reguły, `▶` wznowienie. Przy długich wartościach
 (zapytania) widać tylko zmieniony fragment. Pełne wartości są w odpowiedzi API (`GET .../plan`) i w logu.
 
-### `provision apply <nazwa> | --all [--update] [--prune] [--dry-run]`
+### `provision apply <nazwa> | --all [--update] [--prune] [--adopt] [--dry-run]`
 
 Synchronizuje Grafanę ze schematem. **Bez flag** (bezpieczne do crona):
 
@@ -194,6 +194,7 @@ Synchronizuje Grafanę ze schematem. **Bez flag** (bezpieczne do crona):
 |---|---|
 | `--update` | doprowadza istniejące panele i reguły do stanu z blueprintu: zapytania (np. inna agregacja, filtr), nowe serie w istniejącym panelu, jednostka, opis osi, zakres i progi panelu podsumowania, próg / warunek / czas oczekiwania / etykiety / tytuł reguły; zakłada brakujące reguły istniejących paneli |
 | `--prune` | usuwa panele bez danych razem z ich regułami, zapytania serii bez danych z aktywnych paneli i całe dashboardy bez danych (jeśli nie mają ręcznie dodanych paneli) |
+| `--adopt` | tylko blueprint z szablonem dashboardu: przejmuje dashboard o tym samym UID spoza blueprintu (np. zaimportowany ręcznie); razem z `--update` nadpisuje go szablonem ([schematy.md](schematy.md#szablon-dashboardu-dashboardtemplate)) |
 | `--dry-run` | to samo co `plan`: nic nie zapisuje |
 
 Ręcznie dodane panele (o tytułach, których blueprint nie generuje) i ręcznie założone reguły nie są ruszane.

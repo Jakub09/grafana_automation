@@ -10,3 +10,14 @@ datasources:
     jsonData:
       dbName: metrics
       httpMode: GET
+  # Dane mainframe (projekty MF, mf-loader) - baza mfmetrics; ten sam UID na produkcji (kontrakt:
+  # ~/Documents/projects/mainframe_praca/POWIAZANE_PROJEKTY.md). Blueprinty MF wskazują je przez "datasourceUid".
+  - name: InfluxDB MF (dev)
+    uid: influxdb-mf
+    type: influxdb
+    access: proxy
+    url: http://influxdb:8086
+    isDefault: false
+    jsonData:
+      dbName: mfmetrics
+      httpMode: GET

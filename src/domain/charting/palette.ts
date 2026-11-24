@@ -15,6 +15,9 @@ const GRAFANA_NAMED_COLORS: Record<string, string> = {
 // Paleta "classic" Grafany - kolejne serie bez przypisanego koloru
 export const CLASSIC_PALETTE = ['#73BF69', '#F2CC0C', '#8AB8FF', '#FF780A', '#F2495C', '#5794F2', '#B877D9', '#705DA0'];
 
+/** Serie poprzednich lat (porównanie), od najnowszego - kolory odróżnialne od siebie na białym tle */
+export const YEAR_PALETTE = ['#FF780A', '#8F3BB8', '#37872D', '#1F60C4', '#E0B400', '#705DA0', '#C4162A', '#73BF69', '#8AB8FF', '#B877D9'];
+
 export function resolveColor(color: string | null | undefined): string | null {
     if (!color) return null;
     const value = color.trim();

@@ -16,17 +16,32 @@ export class QueryTemplate {
      * @param interval stały interwał GROUP BY time(...) (np. "1h"); bez niego wyliczany z zakresu
      *                 tak, żeby wykres miał ok. 500 punktów
      */
-    public render(range: TimeRange, interval?: string, minInterval?: string): string {
+    /**
+     * @param variables zmienne dashboardu Grafany (np. z szablonu: $sysname, $host_id) - podstawiane jako ${name},
+     *                  [[name]] i $name; nieznane zmienne zostają bez zmian
+     */
+    public render(range: TimeRange, interval?: string, minInterval?: string, variables?: Readonly<Record<string, string>>): string {
         const auto = Math.max(10, Math.ceil(range.durationSeconds / 500));
         // jak w Grafanie: "Min interval" panelu podnosi wyliczony interwał (stały "interval" ma pierwszeństwo)
         const intervalSeconds = interval ? QueryTemplate.durationSeconds(interval)
             : Math.max(auto, minInterval ? QueryTemplate.durationSeconds(minInterval) : 0);
         const timeFilter = `time >= ${range.from.getTime()}ms AND time <= ${range.to.getTime()}ms`;
 
-        return this.text
+        return QueryTemplate.substitute(this.text, variables)
             .replace(/\$__timeFilter|\$timeFilter/g, timeFilter)
             .replace(/\$__interval_ms/g, String(intervalSeconds * 1000))
             .replace(/\$__interval|\$interval/g, `${intervalSeconds}s`);
+    }
+
+    /** Zmienne dashboardu: ${name} / ${name:format} / [[name]] / $name (dłuższe nazwy najpierw; bez makr $__...) */
+    public static substitute(text: string, variables?: Readonly<Record<string, string>>): string {
+        if (!variables) return text;
+        const names = Object.keys(variables).filter(n => /^\w+$/.test(n) && !n.startsWith('__')).sort((a, b) => b.length - a.length);
+        if (!names.length) return text;
+        const alt = names.join('|');
+        return text
+            .replace(new RegExp(`\\$\\{(${alt})(?::[^}]*)?\\}|\\[\\[(${alt})\\]\\]|\\$(${alt})(?!\\w)`, 'g'),
+                (_m, a?: string, b?: string, c?: string) => variables[(a ?? b ?? c)!]);
     }
 
     private static durationSeconds(interval: string): number {

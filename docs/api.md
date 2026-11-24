@@ -261,7 +261,7 @@ gacurl "$GA/api/reports/weekly-storage/render?format=pdf&from=now-3d/d&to=now" -
 ```
 
 Odpowiedź `run` zawiera okres, wynik każdego wykresu (`error: "brak danych"`, gdy pusty), ścieżki plików
-(`files.html`, `files.pdf`) i informację o wysyłce (`emailed`, `recipients`).
+(`files.html`, `files.pdf`, `files.package` - `index.html` paczki do edycji przy `"formats": ["package"]`) i informację o wysyłce (`emailed`, `recipients`).
 
 ---
 

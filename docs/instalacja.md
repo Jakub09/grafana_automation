@@ -210,6 +210,11 @@ Pomijane są:
 - wszystko z `.bundleignore`: środowisko deweloperskie na kontenerach (`Dockerfile`, `.dockerignore`,
   `compose.yaml`, `dev/`) i testy end-to-end (`test/e2e/`).
 
+Gdy projekt jest podkatalogiem większego repozytorium (np. `MF/HSM_monitoring`), liczą się też pliki `.gitignore`
+katalogów nadrzędnych aż do korzenia repo. Nazwa archiwum pochodzi z `package.json`, a bez niego z nazwy katalogu
+(`HSM_monitoring` → `hsm-monitoring.bundle.js`). Ten sam `tools/pack.mjs` (kopia) buduje bundle projektów
+powiązanych – wspólna zasada: każdy projekt ma własny `.bundle.js` (`~/Documents/projects/mainframe_praca/POWIAZANE_PROJEKTY.md`).
+
 Wyjątki od `.gitignore` są w **`.bundleinclude`** (ta sama składnia): pliki trzymane poza gitem, ale potrzebne przy
 wdrożeniu. Teraz to `blueprints/`, więc blueprinty są w archiwum, a w gicie nie. Działa także z `--full`; `--exclude`
 ma pierwszeństwo.

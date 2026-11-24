@@ -4,11 +4,11 @@ import { pathToFileURL } from 'node:url';
 import { DashboardRepository } from '../../domain/dashboard/dashboard.repository';
 import { Attachment, createEmailMessage, InlineImage, parseRecipients } from '../../domain/notification/email-message';
 import { NewPanel } from '../../domain/dashboard/dashboard';
-import { conditionalErrors, escapeHtml, findPlaceholders, RawHtml, renderTemplate, TemplateValue } from '../../domain/notification/html-template';
+import { conditionalErrors, findPlaceholders, RawHtml, renderTemplate, TemplateValue } from '../../domain/notification/html-template';
 import { AttentionItem, evaluateAttention, hasAttentionRules } from '../../domain/reporting/attention';
 import { computeRanking, RankingRow } from '../../domain/reporting/ranking';
 import {
-    BlueprintChartSource, ReportChartDefinition, ReportDefinition, ReportForecastDefinition, ReportFormat, ReportRankingDefinition,
+    BlueprintChartSource, ReportChartDefinition, ReportComparison, ReportDefinition, ReportForecastDefinition, ReportFormat, ReportRankingDefinition,
 } from '../../domain/reporting/report-definition';
 import { DAY_MS, forecast } from '../../domain/forecasting/forecast';
 import { parseDurationMs } from '../../domain/shared/time-range';
@@ -21,13 +21,14 @@ import { elapsedMs, logger } from '../../shared/logger';
 import { metrics } from '../../shared/metrics';
 import { CpuPacer, RateLimiter } from '../../shared/pacing';
 import { formatDisplayDate, formatDisplayDay } from '../../shared/time-format';
-import { ChartService, ChartSpec, RenderedChart, SeriesSpec } from '../charting/chart.service';
+import { ChartComparison, ChartService, ChartSpec, RenderedChart, SeriesSpec } from '../charting/chart.service';
 import { BlueprintPlans, MailSender, ReportDocument, ReportFiles, ReportWriter, TemplateRepository } from '../ports';
 import { createAnalysis } from '../charting/analyses';
 import { CachedSeries, loadHistory, SeriesHistoryCache } from './series-history';
 import { Stylesheets } from '../stylesheets';
 import {
-    attentionHtml, chartImageHtml, noDataHtml, notesHtml, rankingTable, statsTable, statsTableHtml, tableHtml,
+    attentionHtml, chartImageHtml, forecastSeriesHtml, noDataHtml, notesHtml, rankingTable, sectionHeadingHtml, statsTable, statsTableHtml, tableHtml,
+    titledTableHtml,
 } from './report-html';
 
 export interface ReportServiceOptions {
@@ -83,6 +84,20 @@ export interface ReportValidation {
     reportId: string;
     valid: boolean;
     errors: string[];
+}
+
+/** Porównanie z definicji raportu -> okresy wykresu (poprzednie lata od najnowszego) */
+function comparisonSpec(compare: ReportComparison, range: TimeRange): ChartComparison {
+    if ('years' in compare) {
+        const label = (r: TimeRange) => compare.label.replaceAll('{year}', r.yearLabel);
+        return {
+            overlay: compare.overlay,
+            currentLabel: label(range),
+            periods: Array.from({ length: compare.years }, (_, i) => range.yearsBack(i + 1))
+                .map((r, i) => ({ range: r, label: label(r), yearsBack: i + 1 })),
+        };
+    }
+    return { overlay: compare.overlay, periods: [{ range: range.shiftedBack(compare.period), label: compare.label }] };
 }
 
 interface GeneratedChart {
@@ -320,10 +335,12 @@ export class ReportService {
         const styled = await this.options.stylesheets?.prepareOrPlain(definition.props.templatePath, raw,
             error => logger.error(`Raport ${definition.id}: style CSS - raport bez stylów: ${error.message}`, error));
         const template = styled?.template ?? raw;
-        const htmlFor = (imageSrc: (g: GeneratedChart) => string, forecastSrc: (filePath: string) => string) => {
+        const htmlFor = (imageSrc: (g: GeneratedChart) => string, forecastSrc: (filePath: string) => string, inlineStyles = true) => {
             const html = renderTemplate(template, this.templateValues(definition, generated, rankings, forecasts, attention, reportRange, generatedAt, imageSrc, forecastSrc));
-            return styled ? styled.style(html) : html;
+            return styled && inlineStyles ? styled.style(html) : html;
         };
+        const fileSrc = (g: GeneratedChart) => pathToFileURL(g.rendered!.filePath).href;
+        const forecastFileSrc = (file: string) => pathToFileURL(file).href;
 
         // 4. Pliki HTML / PDF
         let files: ReportFiles = {};
@@ -334,7 +351,15 @@ export class ReportService {
                 directory: path.resolve(directory),
                 fileName: definition.fileNameFor(generatedAt),
                 title: definition.title,
-                html: htmlFor(g => pathToFileURL(g.rendered!.filePath).href, file => pathToFileURL(file).href),
+                html: htmlFor(fileSrc, forecastFileSrc),
+                // paczka do edycji: klasy i osobne pliki CSS zamiast stylów inline
+                ...(formats.has('package') ? {
+                    package: {
+                        html: htmlFor(fileSrc, forecastFileSrc, false),
+                        stylesheets: styled?.stylesheets ?? [],
+                        templatePath: definition.props.templatePath,
+                    },
+                } : {}),
                 document: this.documentFor(definition, generated, rankings, forecasts, attention, reportRange, generatedAt),
                 formats: [...formats],
                 pdf: definition.output.pdf,
@@ -577,9 +602,7 @@ export class ReportService {
             width: chartDef.width,
             height: chartDef.height,
             interval: chartDef.interval,
-            ...(chartDef.compare ? {
-                comparison: { range: range.shiftedBack(chartDef.compare.period), label: chartDef.compare.label, overlay: chartDef.compare.overlay },
-            } : {}),
+            ...(chartDef.compare ? { comparison: comparisonSpec(chartDef.compare, range) } : {}),
         };
         const withOverrides = (spec: ChartSpec, database?: string): ChartSpec => ({
             ...spec,
@@ -715,8 +738,6 @@ export class ReportService {
             ATTENTION_COUNT: attention.length,
         };
         const period = (r: TimeRange) => `${formatDisplayDate(r.from)} – ${formatDisplayDate(r.to)}`;
-        const heading = (title: string, p: string) =>
-            `<h3 class="ga-section-title">${escapeHtml(title)}</h3><div class="ga-section-period">${escapeHtml(p)}</div>`;
 
         // Wykresy: {{CHART:id}} itd.; źródło "blueprint" daje kilka wykresów pod jednym id (pełne sekcje)
         const sections: string[] = [];
@@ -726,7 +747,7 @@ export class ReportService {
                 const image = g.rendered ? chartImageHtml(imageSrc(g), g.title) : noDataHtml(g.title);
                 return { g, image, table: g.rendered ? statsTableHtml(g.rendered) : '', notes: g.rendered ? notesHtml(g.rendered.notes) : '' };
             });
-            const full = parts.map(({ g, image, notes, table }) => `${heading(g.title, period(g.range))}${image}${notes}${table}`);
+            const full = parts.map(({ g, image, notes, table }) => `${sectionHeadingHtml(g.title, period(g.range))}${image}${notes}${table}`);
             const id = chartDef.id;
             if (chartDef.source.type === 'blueprint') {
                 values[`CHART:${id}`] = new RawHtml(full.join('\n'));
@@ -750,21 +771,19 @@ export class ReportService {
             values[`RANKING:${r.definition.id}`] = new RawHtml(table);
             values[`TITLE:${r.definition.id}`] = r.title;
             values[`PERIOD:${r.definition.id}`] = period(r.range);
-            rankingSections.push(`${heading(r.title, period(r.range))}${table}`);
+            rankingSections.push(`${sectionHeadingHtml(r.title, period(r.range))}${table}`);
         }
         values.RANKINGS = new RawHtml(rankingSections.join('\n'));
 
         // Prognozy: {{FORECAST:id}}, {{FORECASTS}} - tabela zbiorcza, potem wykres, wnioski i tabele najbardziej zagrożonych serii
         const forecastSections: string[] = [];
-        const tableBlock = (t: Table, level = 4) =>
-            `<h${level} class="ga-table-title${level === 4 ? ' ga-table-title-main' : ''}">${escapeHtml(t.title)}</h${level}>${tableHtml(t, 1)}`;
         for (const f of forecasts) {
-            const parts = [heading(f.title, period(f.range)), tableBlock(summaryTable(f.items, f.formatter))];
+            const parts = [sectionHeadingHtml(f.title, period(f.range)), titledTableHtml(summaryTable(f.items, f.formatter), true)];
             for (const d of f.details) {
-                parts.push(`<h4 class="ga-forecast-series">${escapeHtml(d.item.label)}</h4>`,
+                parts.push(forecastSeriesHtml(d.item.label),
                     chartImageHtml(forecastSrc(d.chartPath), `${f.title}: ${d.item.label}`),
                     notesHtml(conclusions(d.item, f.formatter)),
-                    ...detailTables(d.item, f.formatter).map(t => tableBlock(t, 5)));
+                    ...detailTables(d.item, f.formatter).map(t => titledTableHtml(t)));
             }
             const html = parts.join('\n');
             values[`FORECAST:${f.definition.id}`] = new RawHtml(html);

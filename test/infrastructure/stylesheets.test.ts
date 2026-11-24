@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Stylesheets } from '../../src/application/stylesheets';
+import { tableHtml } from '../../src/application/reporting/report-html';
 import { sectionHtml } from '../../src/application/alerting/alert-email-html';
 import { JuiceHtmlStyler } from '../../src/infrastructure/files/juice-html-styler';
 import { FileTemplateRepository } from '../../src/infrastructure/files/file-template.repository';
@@ -55,4 +56,36 @@ test('Brak pliku CSS przy wysyłce: szablon bez stylów i błąd do logu - alert
     const prepared = await styles.prepareOrPlain('t.html', '<link rel="stylesheet" href="x.css"><p class="ga-td">A</p>', e => errors.push(e.message));
     assert.equal(prepared.style(prepared.template), '<p class="ga-td">A</p>');
     assert.match(errors[0], /brak\.css/);
+});
+
+test('Tabela raportu: cała szerokość i środek (Outlook), kolory nagłówka, co drugiego wiersza, kolumny sortowania i wartości', async () => {
+    // własny CSS (selektory jak w report.css) - wygląd report.css wolno zmieniać bez poprawiania testu
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'css-'));
+    const css = path.join(dir, 'report.css');
+    await fs.writeFile(css, `.ga-table { width: 100%; } .ga-th { background-color: #0B2545; text-align: right; } .ga-td { text-align: right; }
+        .ga-tr-alt .ga-td { background-color: #F3F6FA; } .ga-table .ga-text { text-align: left; } .ga-th.ga-sorted { background-color: #1D3F72; }
+        .ga-table .ga-td.ga-sorted { background-color: #E4ECF6; } .ga-td.ga-up { color: #9A5B00; }`);
+    const prepared = await new Stylesheets(templates, styler, css).prepare(path.join(dir, 't.html'), '');
+    const table = {
+        headers: ['#', 'Seria', 'Koniec', 'Zmiana', 'Tempo ▼', 'Próg'],
+        rows: [['1', '+5 nazwa', '2 TB', '+252 GB', '+8 GB', '18.09.2027'], ['2', 'SG2', 'brak danych', '−1,5 (−2%)', '+0 GB', '–']],
+    };
+    const raw = tableHtml(table, 2);
+    assert.match(raw, /<td class="ga-td ga-num ga-up">\+252 GB</);
+    assert.match(raw, /<td class="ga-td ga-num ga-down">−1,5 \(−2%\)</);
+    assert.match(raw, /<td class="ga-td ga-text">\+5 nazwa</, 'kolumna tekstowa bez koloru wartości');
+    assert.match(raw, /<td class="ga-td ga-num ga-sorted">\+0 GB</, 'zmiana zerowa bez koloru');
+    assert.match(raw, /<td class="ga-td ga-muted">brak danych</);
+    assert.ok(!raw.includes('ga-table-wide'));
+    assert.match(tableHtml({ headers: Array(8).fill('H'), rows: [] }), /class="ga-table ga-table-wide"/);
+
+    const html = prepared.style(raw);
+    assert.match(html, /<table align="center"[^>]*class="ga-table"[^>]*width="100%"/);
+    assert.match(html, /<th class="ga-th"[^>]*bgcolor="#0B2545"/);
+    assert.match(html, /<th class="ga-th ga-sorted"[^>]*bgcolor="#1D3F72"/);
+    const alt = html.slice(html.indexOf('ga-tr-alt'));
+    assert.match(alt, /<td class="ga-td ga-text"[^>]*bgcolor="#F3F6FA"/);
+    assert.match(alt, /<td class="ga-td ga-num ga-sorted"[^>]*bgcolor="#E4ECF6"/, 'kolumna sortowania nad kolorem wiersza');
+    assert.match(html, /<td class="ga-td ga-text"[^>]*align="left"/);
+    assert.match(html, /<td class="ga-td ga-num ga-up"[^>]*color: #9A5B00/);
 });

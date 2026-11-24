@@ -49,12 +49,25 @@ export type ReportChartSource =
     | BlueprintChartSource;
 
 /** Porównanie z innym okresem: "previous" - tej samej długości tuż przed, albo np. "1M", "7d", "1y" wstecz */
-export interface ReportComparison {
+export interface ReportPeriodComparison {
     period: string;
     /** Rysować serie z okresu porównawczego (przerywane) - domyślnie tak */
     overlay: boolean;
     label: string;
 }
+
+/** Porównanie z tym samym okresem (te same daty) w poprzednich latach */
+export interface ReportYearsComparison {
+    /** Ile poprzednich lat */
+    years: number;
+    overlay: boolean;
+    /** Opis okresu w legendzie i tabeli; {year} - rok, np. "wrzesień {year}" */
+    label: string;
+}
+
+export type ReportComparison = ReportPeriodComparison | ReportYearsComparison;
+
+export const MAX_COMPARISON_YEARS = 10;
 
 export interface ReportChartDefinition {
     id: string; // używane w szablonie: {{CHART:id}}, {{TABLE:id}}
@@ -123,7 +136,9 @@ export interface ReportRankingDefinition {
     source: { type: 'queries'; queries: ReportQuery[] } | Omit<BlueprintChartSource, 'layout'>;
 }
 
-export type ReportFormat = 'html' | 'pdf';
+/** html - jeden plik (style inline, wykresy osadzone); pdf; package - katalog index.html + pliki CSS + obrazy do edycji */
+export type ReportFormat = 'html' | 'pdf' | 'package';
+export const REPORT_FORMATS: readonly ReportFormat[] = ['html', 'pdf', 'package'];
 
 export interface PdfOptions {
     format: 'A4' | 'A3' | 'Letter';
@@ -193,6 +208,14 @@ export class ReportDefinition {
         }
         for (const chart of props.charts) {
             if (!chart.compare) continue;
+            if ('years' in chart.compare) {
+                const { years, label } = chart.compare;
+                if (!Number.isInteger(years) || years < 1 || years > MAX_COMPARISON_YEARS) {
+                    fail(`wykres "${chart.id}", compare - "years" musi być liczbą całkowitą 1-${MAX_COMPARISON_YEARS}`);
+                }
+                if (!label.includes('{year}')) fail(`wykres "${chart.id}", compare - "label" musi zawierać {year}`);
+                continue;
+            }
             try {
                 TimeRange.lastHours(1).shiftedBack(chart.compare.period);
             } catch (error) {

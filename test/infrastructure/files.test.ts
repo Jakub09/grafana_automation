@@ -32,6 +32,42 @@ test('Zapis raportu: samodzielny HTML z osadzonymi wykresami, PDF z treści doku
     assert.equal(rendered[0].doc, document);
 });
 
+test('Zapis raportu: paczka do edycji - index.html z klasami i <link> do kopii CSS, wykresy w img/', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'report-package-'));
+    const chart = path.join(dir, 'chart-123-abc.png');
+    await fs.writeFile(chart, 'png');
+    const baseCss = path.join(dir, 'report.css');
+    const ownCss = path.join(dir, 'szablon', 'report.css'); // ta sama nazwa co bazowy - nie nadpisuje go
+    await fs.mkdir(path.dirname(ownCss));
+    await fs.writeFile(baseCss, '.ga-header { color: red; }');
+    await fs.writeFile(ownCss, '.ga-header { color: blue; }');
+    const out = path.join(dir, 'wynik');
+    const pkgDir = path.join(out, 'raport');
+    await fs.mkdir(path.join(pkgDir, 'img'), { recursive: true });
+    await fs.writeFile(path.join(pkgDir, 'img', 'stary.png'), 'x');
+
+    const pdf = { render: async () => undefined } as unknown as CanvasPdfRenderer;
+    const document: ReportDocument = { title: 'T', description: '', period: 'p', generatedAt: 'g', attention: [], sections: [] };
+    const src = pathToFileURL(chart).href;
+    const html = `<html><head><title>T</title></head><body><div class="ga-header">T</div><img src="${src}"><img src="${src}"></body></html>`;
+    const files = await new FilesystemReportWriter(pdf).write({
+        directory: out, fileName: 'raport', title: 'T', html, document, formats: ['package'],
+        package: { html, stylesheets: [baseCss, ownCss], templatePath: '/r/template.html' },
+        pdf: { format: 'A4', landscape: false },
+    });
+
+    assert.equal(files.package, path.join(pkgDir, 'index.html'));
+    assert.equal(files.html, undefined);
+    const index = await fs.readFile(files.package!, 'utf-8');
+    assert.match(index, /<link rel="stylesheet" href="css\/report.css">\n<link rel="stylesheet" href="css\/2-report.css">\n<\/head>/);
+    assert.match(index, /class="ga-header"/);
+    assert.equal((index.match(/src="img\/wykres-01.png"/g) ?? []).length, 2);
+    assert.ok(!index.includes('file://'));
+    assert.match(index, /szablon: \/r\/template.html/);
+    assert.equal(await fs.readFile(path.join(pkgDir, 'css', '2-report.css'), 'utf-8'), '.ga-header { color: blue; }');
+    assert.deepEqual(await fs.readdir(path.join(pkgDir, 'img')), ['wykres-01.png']);
+});
+
 test('Pliki konfiguracyjne: literówka w kluczu i błędne wyrażenie czasu są zgłaszane', () => {
     assert.throws(() => parseWithSchema(reportFileSchema, { title: 'R', titel: 'x', charts: [{ id: 'a', queries: [{ alias: 'a', query: 'q' }] }] }, 'r.json'),
         /titel/);
@@ -83,4 +119,18 @@ test('Blueprint: próg w panelQueries - "threshold": { input, evaluator, value |
     assert.ok(parseWithSchema(blueprintFileSchema, queries({ input: 'B', evaluator: 'within_range', range: [10, 90] }), 'b.json'));
     assert.throws(() => parseWithSchema(blueprintFileSchema, queries({ input: 'B', evaluator: 'gt' }), 'b.json'), /value/);
     assert.throws(() => parseWithSchema(blueprintFileSchema, { ...base, panelQueries: [{ refId: 'C', query: 'q', threshold: { input: 'B', value: 1 } }] }, 'b.json'), /dokładnie jedno/);
+});
+
+test('PDF: tekst z osadzoną czcionką (mały plik, wyszukiwanie), długa tabela dzielona na strony bez utraty wierszy', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pdf-'));
+    const file = path.join(dir, 'r.pdf');
+    const rows = Array.from({ length: 30 }, (_, i) => i).flatMap(i => ['2026', '2025', '2024'].map((y, k) => [k ? '' : `SG${i}`, y, '1,00 TB', '+0,10 (+5%)']));
+    await new CanvasPdfRenderer().render({
+        title: 'Zajętość ąęśź', description: 'Opis', period: 'p', generatedAt: 'g', attention: [],
+        sections: [{ kind: 'chart', title: 'S', period: 'p', chart: null, notes: [], table: { headers: ['Seria', 'Okres', 'Średnia', 'Zmiana r/r'], rows, grouped: true, textColumns: 2 } }],
+    }, file, { format: 'A4', landscape: false });
+    const pdf = await fs.readFile(file);
+    assert.match(pdf.toString('latin1'), /\/FontFile\d?/, 'czcionka osadzona');
+    assert.ok(pdf.length < 100_000, `rozmiar ${pdf.length} B`);
+    assert.equal(pdf.toString('latin1').match(/\/Type \/Page\b(?!s)/g)!.length, 3, '90 wierszy na 3 stronach');
 });

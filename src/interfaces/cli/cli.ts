@@ -3,7 +3,7 @@ import readline from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { createContainer, Container } from '../../bootstrap/container';
 import { parseRecipients } from '../../domain/notification/email-message';
-import { ReportFormat } from '../../domain/reporting/report-definition';
+import { REPORT_FORMATS, ReportFormat } from '../../domain/reporting/report-definition';
 import { parseDurationMs, TimeRangeSpec } from '../../domain/shared/time-range';
 import { AppConfig, describeConfig, loadConfig } from '../../infrastructure/config/app.config';
 import { QUEUE_STATUSES, QueueJobStatus } from '../../application/alerting/notification-queue';
@@ -20,7 +20,10 @@ RAPORTY (konfiguracja: REPORTS_PATH/<id>/report.json + szablon HTML)
   report list                         lista raportów
   report validate [<id>]              walidacja definicji i szablonów (bez pobierania danych)
   report run <id> [opcje]             generuje raport: pliki wg "output", e-mail wg "email"
-      --format html,pdf               formaty plików (nadpisuje output.formats; "none" - bez plików)
+      --format html,pdf               formaty plików (nadpisuje output.formats; "none" - bez plików):
+                                      html - jeden plik do archiwum / wysłania, pdf,
+                                      package - katalog index.html + css/ + img/ do otwarcia w przeglądarce
+                                      i poprawiania HTML / CSS (klasy i osobne pliki CSS zamiast stylów inline)
       --output <katalog>              katalog wyników (nadpisuje output.directory)
       --from <czas> [--to <czas>]     zakres wszystkich wykresów, np. --from 2026-09-01 --to 2026-09-30
                                       albo --from now-1M/M --to now-1M/M (poprzedni miesiąc)
@@ -41,7 +44,7 @@ SCHEMATY / PROVISIONING (konfiguracja: BLUEPRINTS_PATH/<nazwa>.json - jeden plik
                                       szkic blueprintu dla nowego schematu - do sprawdzenia i uzupełnienia
   provision list                      lista blueprintów
   provision preview <nazwa>           co powstanie ze schematu InfluxDB (z aktywnością serii)
-  provision plan <nazwa> [--update] [--prune]
+  provision plan <nazwa> [--update] [--prune] [--adopt]
                                       pełny diff: co zmieniłoby apply (zapytania, jednostki, progi, reguły);
                                       akcje wymagające --update / --prune są oznaczone jako pominięte
   provision apply <nazwa> [opcje]     tworzy dashboardy/panele/alerty, dokłada brakujące panele,
@@ -51,6 +54,8 @@ SCHEMATY / PROVISIONING (konfiguracja: BLUEPRINTS_PATH/<nazwa>.json - jeden plik
                                       i zakłada brakujące reguły istniejących paneli
       --prune                         usuwa panele bez danych (z regułami), zapytania serii nieaktywnych
                                       i całkiem nieaktywne dashboardy; ręcznie dodane panele zostają
+      --adopt                         blueprint z szablonem dashboardu: przejmij dashboard o tym samym UID spoza
+                                      blueprintu (np. zaimportowany ręcznie) - razem z --update nadpisuje go szablonem
       --dry-run                       symulacja (jak plan), nic nie jest zapisywane
   provision apply --all [opcje]       wszystkie blueprinty (plan --all - podobnie)
   provision remove <nazwa> | --all [--dry-run] [--yes]
@@ -123,6 +128,7 @@ const OPTIONS = {
     all: { type: 'boolean' },
     update: { type: 'boolean' },
     prune: { type: 'boolean' },
+    adopt: { type: 'boolean' },
     status: { type: 'string' },
     limit: { type: 'string' },
     days: { type: 'string' },
@@ -136,8 +142,8 @@ type Options = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPosit
 function parseFormats(value: string): ReportFormat[] {
     if (value === 'none') return [];
     const formats = value.split(',').map(f => f.trim().toLowerCase());
-    const invalid = formats.filter(f => f !== 'html' && f !== 'pdf');
-    if (invalid.length) throw new ValidationError(`Nieznany format: ${invalid.join(', ')} (dozwolone: html, pdf, none)`);
+    const invalid = formats.filter(f => !REPORT_FORMATS.includes(f as ReportFormat));
+    if (invalid.length) throw new ValidationError(`Nieznany format: ${invalid.join(', ')} (dozwolone: ${REPORT_FORMATS.join(', ')}, none)`);
     return formats as ReportFormat[];
 }
 
@@ -192,6 +198,7 @@ async function reportCommand(c: Container, command: string | undefined, id: stri
             result.charts.forEach(ch => console.log(`  wykres ${ch.id}: ${ch.error ?? 'OK'}`));
             if (result.files.html) console.log(`HTML:   ${result.files.html}`);
             if (result.files.pdf) console.log(`PDF:    ${result.files.pdf}`);
+            if (result.files.package) console.log(`Paczka: ${result.files.package}`);
             console.log(result.emailed ? `E-mail: ${result.recipients.join(', ')}` : 'E-mail: nie wysłano');
             return 0;
         }
@@ -237,7 +244,8 @@ async function provisionCommand(c: Container, command: string | undefined, name:
         case 'preview': {
             if (!name) return usageError('Podaj nazwę blueprintu: provision preview <nazwa>');
             const preview = await c.provisioning.preview(name);
-            console.log(`Seria nieaktywna = brak danych od ${preview.inactiveAfterHours} h\n`);
+            console.log(preview.inactiveAfterHours > 0 ? `Seria nieaktywna = brak danych od ${preview.inactiveAfterHours} h\n`
+                : 'Bez sprawdzania aktywności serii (inactiveAfterHours = 0)\n');
             for (const d of preview.dashboards) {
                 console.log(`${d.title} (${d.uid})${d.active ? '' : '  [NIEAKTYWNY]'}`);
                 if (d.summary) console.log(`  ^ ${d.summary}  [panel podsumowania na górze]`);
@@ -252,7 +260,8 @@ async function provisionCommand(c: Container, command: string | undefined, name:
         case 'apply': {
             if (!name && !opts.all) return usageError(`Podaj nazwę blueprintu albo --all: provision ${command} <nazwa>`);
             const names = opts.all ? (await c.provisioning.listBlueprints()).map(b => b.name) : [name!];
-            const options = { dryRun: command === 'plan' || Boolean(opts['dry-run']), update: Boolean(opts.update), prune: Boolean(opts.prune) };
+            const options = { dryRun: command === 'plan' || Boolean(opts['dry-run']), update: Boolean(opts.update), prune: Boolean(opts.prune),
+                adopt: Boolean(opts.adopt) };
             if (options.dryRun) console.log('Plan: symulacja, nic nie zostanie zapisane w Grafanie.\n');
             let failed = 0;
             for (const blueprint of names) {
@@ -314,7 +323,7 @@ async function provisionCommand(c: Container, command: string | undefined, name:
 }
 
 const ACTION_ICON: Record<PlanAction['type'], string> = {
-    'create-dashboard': '+', 'add-panel': '+', 'add-summary': '+', 'create-rule': '+',
+    'create-dashboard': '+', 'add-panel': '+', 'add-summary': '+', 'create-rule': '+', 'move-dashboard': '→',
     'update-panel': '~', 'update-rule': '~', 'prune-series': '-',
     'remove-panel': '-', 'delete-rule': '-', 'delete-dashboard': '-', relayout: '~', 'update-rule-group': '~', 'update-dashboard': '~',
     'pause-rule': '‖', 'resume-rule': '▶',

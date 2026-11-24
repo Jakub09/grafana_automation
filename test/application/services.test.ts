@@ -5,6 +5,7 @@ import path from 'node:path';
 import { ChartService } from '../../src/application/charting/chart.service';
 import { ProvisioningService } from '../../src/application/provisioning/provisioning.service';
 import { ReportService } from '../../src/application/reporting/report.service';
+import { Stylesheets } from '../../src/application/stylesheets';
 import { MeasurementSchema } from '../../src/domain/metrics/metrics.repository';
 import { Blueprint } from '../../src/domain/provisioning/blueprint';
 import { ReportDefinition, ReportDefinitionProps } from '../../src/domain/reporting/report-definition';
@@ -203,7 +204,7 @@ test('Raport: wykresy, tabele, brak danych nie przerywa raportu, e-mail z obraza
     const message = mail.sent[0];
     assert.match(message.subject, /^\[RAPORT\] Tygodniowy - \d{4}-\d{2}-\d{2}$/);
     assert.equal(message.inlineImages.length, 1);
-    assert.ok(message.html.includes(`src="cid:${message.inlineImages[0].contentId}" width="760"`));
+    assert.ok(message.html.includes(`src="cid:${message.inlineImages[0].contentId}" width="910"`));
     assert.ok(message.html.includes('Brak danych dla wykresu'));
     assert.ok(message.html.includes('Ostatnia [GB]'));
     assert.deepEqual(message.attachments, []);
@@ -221,6 +222,28 @@ test('Raport: wykresy, tabele, brak danych nie przerywa raportu, e-mail z obraza
     assert.ok(result.files.html?.endsWith('.html'));
 
     assert.deepEqual(await service.validate('weekly'), { reportId: 'weekly', valid: true, errors: [] });
+});
+
+test('Raport: format "package" - HTML bez stylów inline i lista plików CSS, plik HTML / mail nadal ze stylami', async () => {
+    const writer = new FakeReportWriter();
+    const mail = new FakeMail();
+    const templates = new StaticTemplates('<h1 class="ga-header">{{REPORT_TITLE}}</h1>{{CHART:ok}}');
+    const styler = { inline: (html: string) => `<!--inline-->${html}` };
+    const service = new ReportService(
+        { list: async () => [definition()], findById: async () => definition() },
+        new InMemoryDashboards(), new ChartService(new FakeMetrics(), new FakeRenderer(), outputDir), templates, mail, writer,
+        { outputPath: '/out', stylesheets: new Stylesheets(templates, styler, '/css/report.css') },
+    );
+    await service.run('weekly', { formats: ['html', 'package'] });
+
+    const request = writer.requests[0];
+    assert.ok(request.html.startsWith('<!--inline-->'));
+    assert.ok(mail.sent[0].html.startsWith('<!--inline-->'));
+    assert.ok(!request.package!.html.includes('<!--inline-->'));
+    assert.match(request.package!.html, /class="ga-header"/);
+    assert.match(request.package!.html, /src="file:\/\/[^"]+\.svg"/);
+    assert.deepEqual(request.package!.stylesheets, [path.resolve('/css/report.css')]);
+    assert.equal(request.package!.templatePath, 'template.html');
 });
 
 test('Raport: PDF jako załącznik, nadpisanie zakresu, formatów i wyłączenie maila', async () => {

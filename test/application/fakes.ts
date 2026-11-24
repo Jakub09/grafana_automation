@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { DashboardDocument } from '../../src/domain/dashboard/dashboard-document';
 import { ChartRenderer, MailSender, ReportFiles, ReportWriter, ReportWriteRequest, TemplateRepository } from '../../src/application/ports';
 import { AlertRule } from '../../src/domain/alerting/alert-rule';
 import { AlertRuleFilter, AlertRuleRepository } from '../../src/domain/alerting/alert-rule.repository';
@@ -23,7 +24,7 @@ export class InMemoryDashboards implements DashboardRepository {
         return new Map([...this.store].map(([uid, d]) => [uid, copyDashboard(d)]));
     }
     async list(): Promise<DashboardSummary[]> {
-        return [...this.store.values()].map(d => ({ uid: d.uid, title: d.title, tags: [...d.tags] }));
+        return [...this.store.values()].map(d => ({ uid: d.uid, title: d.title, folderUid: d.folderUid, tags: [...d.tags] }));
     }
     async findByUid(uid: string) {
         const d = this.store.get(uid);
@@ -35,7 +36,17 @@ export class InMemoryDashboards implements DashboardRepository {
         return copyDashboard(d);
     }
     async update(d: Dashboard) { this.store.set(d.uid, copyDashboard(d)); return copyDashboard(d); }
-    async delete(uid: string) { this.store.delete(uid); }
+    async delete(uid: string) { this.store.delete(uid); this.documents.delete(uid); }
+    /** Dashboardy z szablonów (dokumenty JSON) */
+    readonly documents = new Map<string, DashboardDocument>();
+    async findDocument(uid: string) {
+        const d = this.documents.get(uid);
+        return d ? structuredClone(d) : null;
+    }
+    async saveDocument(d: DashboardDocument, existing: boolean) {
+        if (!existing && this.documents.has(d.uid)) throw new ConflictError(d.uid);
+        this.documents.set(d.uid, structuredClone({ ...d, version: String(Number(d.version ?? 0) + 1) }));
+    }
 }
 
 export class InMemoryAlertRules implements AlertRuleRepository {

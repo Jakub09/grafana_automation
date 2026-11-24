@@ -16,7 +16,8 @@ import { formatDisplayDate } from '../../shared/time-format';
 import { ChartRenderer, DatabaseResolver } from '../ports';
 import { ChartAnalysis } from './analysis';
 import { AnalysisConfig, createAnalysis } from './analyses';
-import { CLASSIC_PALETTE, resolveColor } from '../../domain/charting/palette';
+import { CLASSIC_PALETTE, resolveColor, YEAR_PALETTE } from '../../domain/charting/palette';
+import { lighten } from '../../domain/charting/series-math';
 
 export interface SeriesSpec {
     /** Identyfikator zapytania - wyrażenia "math" odwołują się do niego ($A) */
@@ -61,8 +62,23 @@ export interface ChartSpec {
     fixedColor?: string | null; // stały kolor (używany, gdy wykres ma jedną serię)
     width?: number;
     height?: number;
-    /** Porównanie z innym okresem: te same zapytania dla `range`, nałożone przerywaną linią (overlay) */
-    comparison?: { range: TimeRange; label: string; overlay: boolean };
+    /** Porównanie z innymi okresami: te same zapytania dla każdego `range`, nałożone przerywaną linią (overlay) */
+    comparison?: ChartComparison;
+}
+
+export interface ChartComparison {
+    overlay: boolean;
+    /** Od najnowszego; yearsBack - ten sam okres tyle lat wcześniej (punkty przesuwane kalendarzowo) */
+    periods: { range: TimeRange; label: string; yearsBack?: number }[];
+    /** Opis bieżącego okresu przy porównaniu z poprzednimi latami, np. "2026" */
+    currentLabel?: string;
+}
+
+/** Statystyki serii w jednym okresie porównawczym (te same etykiety co statystyki bieżące) */
+export interface ComparedPeriod {
+    label: string;
+    periodLabel: string;
+    stats: { label: string; stats: SeriesStats | null }[];
 }
 
 /** Seria z bazy z etykietą (jak na wykresie) */
@@ -84,8 +100,8 @@ export interface RenderedChart {
     stats: { label: string; stats: SeriesStats | null }[];
     /** Notatki analiz, np. tempo trendu */
     notes: readonly string[];
-    /** Statystyki serii w okresie porównawczym (te same etykiety co `stats`) */
-    comparison?: { label: string; periodLabel: string; stats: { label: string; stats: SeriesStats | null }[] };
+    /** Okresy porównawcze, od najnowszego; currentLabel - porównanie z poprzednimi latami */
+    comparison?: { periods: ComparedPeriod[]; currentLabel?: string };
 }
 
 /** Równoległość zapytań do InfluxDB (ranking z blueprintu może mieć setki zapytań) */
@@ -102,6 +118,17 @@ async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) 
     };
     await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
     return results;
+}
+
+/**
+ * Kolor serii okresu porównawczego: barwa serii bieżącej. Poprzednie lata: im dawniej, tym jaśniejsza barwa serii,
+ * a przy jednej serii na wykresie - osobny kolor z palety na każdy rok.
+ */
+function comparisonColor(color: string, sourceCount: number, yearsBack?: number): string {
+    if (!yearsBack) return color;
+    if (sourceCount > 1) return lighten(color, Math.min(0.7, 0.1 + 0.2 * yearsBack));
+    const palette = YEAR_PALETTE.filter(c => c.toLowerCase() !== color.toLowerCase());
+    return palette[(yearsBack - 1) % palette.length];
 }
 
 /** Zakres osi X wykresu w tej chwili - po przedłużeniu przez trend / prognozę dłuższy niż zakres danych (dla linii progu) */
@@ -129,10 +156,12 @@ export class ChartService {
             yLabel: panel.axisLabel,
             grafanaUnit: panel.unit,
             fixedColor: panel.fixedColor,
-            datasourceUid: panel.datasourceUid,
+            // źródło danych ze zmiennej dashboardu (np. "${ds}" w szablonie) - wybrany UID
+            datasourceUid: panel.datasourceUid && QueryTemplate.substitute(panel.datasourceUid, panel.variables),
             // także ukryte - mogą być składnikami wyrażeń; rysowane są tylko widoczne
+            // zmienne dashboardu ($sysname, $host_id...) podstawione jak w Grafanie (wyrażenia math - bez zmian)
             series: panel.queries.map(q => ({
-                refId: q.refId, query: q.query, type: q.type, condition: q.condition, alias: q.alias, color: q.color, dashed: q.dashed, unit: q.unit, hidden: q.hidden,
+                refId: q.refId, query: q.type ? q.query : QueryTemplate.substitute(q.query, panel.variables), type: q.type, condition: q.condition, alias: q.alias, color: q.color, dashed: q.dashed, unit: q.unit, hidden: q.hidden,
             })),
             yMin: panel.min,
             yMax: panel.max,
@@ -234,22 +263,31 @@ export class ChartService {
 
         let comparison: RenderedChart['comparison'];
         if (spec.comparison) {
-            const { range, label, overlay } = spec.comparison;
-            const previous = await this.querySeries(spec, range, database);
-            const offset = spec.range.from.getTime() - range.from.getTime();
-            const byLabel = new Map(previous.map(p => [p.label, p]));
-            comparison = {
-                label,
-                periodLabel: `${formatDisplayDate(range.from)} – ${formatDisplayDate(range.to)}`,
-                stats: chart.sourceSeries.map(src => ({ label: src.label, stats: computeStats(byLabel.get(src.label)?.points ?? []) })),
-            };
-            if (overlay) {
-                for (const src of [...chart.sourceSeries]) {
+            comparison = { periods: [], currentLabel: spec.comparison.currentLabel };
+            const sources = [...chart.sourceSeries];
+            for (const { range, label, yearsBack } of spec.comparison.periods) {
+                const previous = await this.querySeries(spec, range, database);
+                if (!previous.some(p => p.points.length)) {
+                    logger.info(`Wykres "${spec.title}": brak danych w okresie porównawczym "${label}"`, { chart: { title: spec.title, from: range.from, to: range.to } });
+                }
+                const byLabel = new Map(previous.map(p => [p.label, p]));
+                comparison.periods.push({
+                    label,
+                    periodLabel: `${formatDisplayDate(range.from)} – ${formatDisplayDate(range.to)}`,
+                    stats: sources.map(src => ({ label: src.label, stats: computeStats(byLabel.get(src.label)?.points ?? []) })),
+                });
+                if (!spec.comparison.overlay) continue;
+                const offset = spec.range.from.getTime() - range.from.getTime();
+                for (const src of sources) {
                     const prev = byLabel.get(src.label);
                     if (!prev?.points.length) continue;
-                    // przesunięte na oś czasu bieżącego okresu, ta sama barwa, linia przerywana
-                    chart.addSeries(`${src.label} (${label})`, prev.points.map(p => ({ timestamp: p.timestamp + offset, value: p.value })),
-                        src.color, { derived: true, style: { dashed: true, width: 1.5, fill: false }, axis: src.axis });
+                    // na osi czasu bieżącego okresu, linia przerywana
+                    const points = prev.points.flatMap(p => {
+                        const timestamp = yearsBack ? TimeRange.yearsForward(p.timestamp, yearsBack) : p.timestamp + offset;
+                        return timestamp === null ? [] : [{ timestamp, value: p.value }];
+                    });
+                    chart.addSeries(`${src.label} (${label})`, points, comparisonColor(src.color, sources.length, yearsBack),
+                        { derived: true, style: { dashed: true, width: 1.5, fill: false }, axis: src.axis });
                 }
             }
         }

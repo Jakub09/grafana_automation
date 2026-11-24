@@ -1,5 +1,6 @@
 import { Dashboard } from '../../domain/dashboard/dashboard';
 import { DashboardRepository, DashboardSummary } from '../../domain/dashboard/dashboard.repository';
+import { DashboardDocument } from '../../domain/dashboard/dashboard-document';
 import { NotFoundError } from '../../shared/errors';
 import { logger } from '../../shared/logger';
 import { call } from '../http/axios-errors';
@@ -83,6 +84,26 @@ export class GrafanaDashboardRepository implements DashboardRepository {
             this.client.dashboardsWrite.put<GrafanaDashboardResource>(`/${enc(dashboard.uid)}`, this.mapper.toResource(dashboard))
         );
         return this.mapper.toDomain(updated);
+    }
+
+    public async findDocument(uid: string): Promise<DashboardDocument | null> {
+        try {
+            const resource = await call('Grafana', `Pobranie dashboardu ${uid}`, () =>
+                this.client.dashboardsRead.get<GrafanaDashboardResource>(`/${enc(uid)}`)
+            );
+            return this.mapper.documentToDomain(resource);
+        } catch (error) {
+            if (error instanceof NotFoundError) return null;
+            throw error;
+        }
+    }
+
+    public async saveDocument(document: DashboardDocument, existing: boolean): Promise<void> {
+        const resource = this.mapper.documentToResource(document);
+        const title = String(document.spec.title ?? document.uid);
+        await (existing
+            ? call('Grafana', `Aktualizacja dashboardu "${title}"`, () => this.client.dashboardsWrite.put(`/${enc(document.uid)}`, resource))
+            : call('Grafana', `Utworzenie dashboardu "${title}"`, () => this.client.dashboardsWrite.post('', resource)));
     }
 
     public async delete(uid: string): Promise<void> {

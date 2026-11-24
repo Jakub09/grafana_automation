@@ -73,3 +73,18 @@ test('Dashboard.addPanelAtTop: panel na całą szerokość, reszta paneli i wier
     assert.deepEqual(d.panels.filter(p => p !== top).map(p => p.gridPos.y), [17 + 9, 17 + 9]); // A i B były pod wierszem (y=17)
     assert.equal(d.layoutItems[0].gridPos.y, 16 + 9);
 });
+
+test('Jednostki: bajty i przepływy skalowane B -> KB -> MB -> GB (nie poniżej jednostki bazowej), ms / op/s z dopiskiem', async () => {
+    const { formatValue, displayUnitsFor, baseUnitsFromGrafana } = await import('../../src/domain/charting/units.js');
+    assert.equal(formatValue(314_572_800, 'bytes'), '300 MB');
+    assert.equal(formatValue(1536, 'bytes'), '1,5 KB');
+    assert.equal(formatValue(512, 'bytes'), '512 B');
+    assert.equal(formatValue(5 * 1024 ** 2, 'Bps'), '5 MB/s');
+    assert.equal(formatValue(0.5, 'decgbytes'), '0,5 GB', 'dane w GB - nie schodzi do MB');
+    assert.equal(formatValue(2048, 'decgbytes'), '2 TB');
+    assert.equal(formatValue(4.25, 'ms'), '4,25 ms');
+    assert.equal(formatValue(120, 'ops'), '120 op/s');
+    assert.equal(formatValue(7, 'short'), '7');
+    assert.deepEqual([baseUnitsFromGrafana('decmbytes'), baseUnitsFromGrafana('bytes'), baseUnitsFromGrafana('short')], ['MB', 'B', 'none']);
+    assert.equal(displayUnitsFor('B', 3 * 1024 ** 3), 'GB');
+});

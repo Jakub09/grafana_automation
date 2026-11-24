@@ -1,0 +1,52 @@
+{
+  "$schema": "../../../schemas/report.schema.json",
+  "title": "DEV: porównanie z poprzednimi latami",
+  "description": "Ten sam okres w poprzednich latach na danych testowych z 5 lat (HF.STG_DAILY).",
+  "template": "template.html",
+  "timeRange": "90d",
+  "compare": { "years": 3 },
+  "charts": [
+    {
+      "id": "sg",
+      "title": "Wszystkie storage groupy",
+      "unit": "decgbytes",
+      "interval": "1d",
+      "compare": { "years": 2 },
+      "queries": [
+        {
+          "alias": "$tag_LPAR / $tag_SGN",
+          "query": "SELECT max(\"VAL\") FROM \"HF.STG_DAILY\" WHERE \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval), \"LPAR\", \"SGN\" fill(none)"
+        }
+      ]
+    },
+    {
+      "id": "sg2",
+      "title": "LPAR1 / SG2 - od początku roku",
+      "unit": "decgbytes",
+      "timeRange": { "from": "now/y" },
+      "interval": "1d",
+      "queries": [
+        {
+          "alias": "Zajętość",
+          "color": "blue",
+          "query": "SELECT max(\"VAL\") FROM \"HF.STG_DAILY\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG2' AND \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval) fill(none)"
+        }
+      ]
+    },
+    {
+      "id": "sg1",
+      "title": "LPAR1 / SG1 - bez porównania",
+      "unit": "decgbytes",
+      "interval": "1d",
+      "compare": false,
+      "queries": [
+        {
+          "alias": "Zajętość",
+          "query": "SELECT max(\"VAL\") FROM \"HF.STG_DAILY\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG1' AND \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval) fill(none)"
+        }
+      ]
+    }
+  ],
+  "output": { "formats": ["html", "pdf"] },
+  "email": { "enabled": false, "recipients": ["storage-team@dev.local"] }
+}

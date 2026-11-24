@@ -45,6 +45,73 @@
       ],
       "description": "Zakres dat. Wyrażenia jak w Grafanie: now, now-7d, now-1M/M, now/d, albo daty YYYY-MM-DD[ HH:MM]."
     },
+    "compare": {
+      "description": "Domyślne porównanie wszystkich wykresów raportu. Porównanie z poprzednim okresem: \"previous\" (ta sama długość tuż przed), \"1M\", \"7d\", \"1y\" wstecz - tabela dostaje kolumny ze średnią z okresu porównawczego i zmianą - albo { \"years\": 3 }: ten sam okres w poprzednich latach (wiersz tabeli na każdy rok).",
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "previous"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\d+[smhdwMy]$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "period": {
+              "default": "previous",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "previous"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\d+[smhdwMy]$"
+                }
+              ]
+            },
+            "overlay": {
+              "default": true,
+              "description": "Rysuj serie okresu porównawczego (linia przerywana)",
+              "type": "boolean"
+            },
+            "label": {
+              "description": "Opis okresu w legendzie i tabeli (domyślnie \"poprzedni okres\")",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "years": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10,
+              "description": "Ten sam okres (te same daty) w tylu poprzednich latach, np. 3"
+            },
+            "overlay": {
+              "default": true,
+              "description": "Rysuj serie poprzednich lat (linie przerywane)",
+              "type": "boolean"
+            },
+            "label": {
+              "default": "{year}",
+              "description": "Opis okresu w legendzie i tabeli; {year} - rok, np. \"wrzesień {year}\"",
+              "type": "string",
+              "pattern": "\\{year\\}"
+            }
+          },
+          "required": [
+            "years"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
     "charts": {
       "default": [],
       "type": "array",
@@ -417,8 +484,12 @@
             }
           },
           "compare": {
-            "description": "Porównanie z poprzednim okresem: \"previous\" (ta sama długość tuż przed), \"1M\", \"7d\", \"1y\" wstecz. Tabela dostaje kolumny ze średnią z okresu porównawczego i zmianą.",
+            "description": "Porównanie z poprzednim okresem: \"previous\" (ta sama długość tuż przed), \"1M\", \"7d\", \"1y\" wstecz - tabela dostaje kolumny ze średnią z okresu porównawczego i zmianą - albo { \"years\": 3 }: ten sam okres w poprzednich latach (wiersz tabeli na każdy rok). Bez tego pola - \"compare\" raportu; false - bez porównania.",
             "anyOf": [
+              {
+                "type": "boolean",
+                "const": false
+              },
               {
                 "type": "string",
                 "const": "previous"
@@ -453,6 +524,32 @@
                     "type": "string"
                   }
                 },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "years": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10,
+                    "description": "Ten sam okres (te same daty) w tylu poprzednich latach, np. 3"
+                  },
+                  "overlay": {
+                    "default": true,
+                    "description": "Rysuj serie poprzednich lat (linie przerywane)",
+                    "type": "boolean"
+                  },
+                  "label": {
+                    "default": "{year}",
+                    "description": "Opis okresu w legendzie i tabeli; {year} - rok, np. \"wrzesień {year}\"",
+                    "type": "string",
+                    "pattern": "\\{year\\}"
+                  }
+                },
+                "required": [
+                  "years"
+                ],
                 "additionalProperties": false
               }
             ]
@@ -1439,13 +1536,14 @@
           "default": [
             "html"
           ],
-          "description": "Formaty zapisywanych plików",
+          "description": "Formaty zapisywanych plików: html (jeden plik), pdf, package (katalog index.html + css/ + img/ do edycji w przeglądarce)",
           "type": "array",
           "items": {
             "type": "string",
             "enum": [
               "html",
-              "pdf"
+              "pdf",
+              "package"
             ]
           }
         },

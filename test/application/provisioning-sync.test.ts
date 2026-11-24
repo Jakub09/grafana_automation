@@ -255,6 +255,38 @@ test('provision remove: podgląd, usunięcie wygenerowanych dashboardów i regu�
     assert.equal(env.dashboards.items.size, 3);
 });
 
+test('Zmiana folderu (folderUid): plan pokazuje przeniesienie, --update przenosi dashboardy z regułami (UID bez zmian), kolejne uruchomienia i remove je znajdują', async () => {
+    const env = setup(['M,LPAR=L1,SGN=SG1,MYTYPE=1', 'M,LPAR=L1,SGN=SG2,MYTYPE=1']);
+    env.change({ alert: { ...baseProps.alert!, evaluationInterval: '1m' } });
+    await env.service.apply('storage');
+    const uid = env.dashboard().uid;
+    assert.equal(env.dashboard().blueprint, 'storage');
+
+    env.change({ folderUid: 'nowy', alert: { ...baseProps.alert!, evaluationInterval: '1m' } });
+    const plan = await env.service.plan('storage');
+    assert.deepEqual(plan[0].actions.map(a => [a.type, a.changes?.[0].before, a.changes?.[0].after, a.skipped]), [
+        ['move-dashboard', 'f', 'nowy', 'wymaga --update'],
+    ]);
+    assert.equal(plan[0].dashboardUid, uid);
+    await env.service.apply('storage'); // bez --update nic się nie zmienia (bez duplikatu w nowym folderze)
+    assert.deepEqual([...env.dashboards.items.values()].map(d => [d.uid, d.folderUid]), [[uid, 'f']]);
+    assert.ok(env.rules.items.every(r => r.toProps().folderUid === 'f'));
+
+    const moved = await env.service.apply('storage', { update: true });
+    assert.deepEqual(moved[0].actions.map(a => `${a.type} ${a.changes?.map(c => c.field).join(',')}`), [
+        'move-dashboard folder', 'update-rule folderUid', 'update-rule folderUid',
+    ]);
+    assert.deepEqual([...env.dashboards.items.values()].map(d => [d.uid, d.folderUid]), [[uid, 'nowy']]);
+    assert.ok(env.rules.items.every(r => r.toProps().folderUid === 'nowy' && r.dashboardUid === uid));
+    assert.equal(await env.rules.getGroupInterval('nowy', 'storage'), 60); // grupa w nowym folderze dostała interwał
+
+    assert.ok((await env.service.plan('storage', { update: true, prune: true })).every(r => r.actions.length === 0));
+    assert.equal((await env.service.preview('storage')).dashboards[0].uid, uid);
+    await env.service.remove('storage');
+    assert.equal(env.dashboards.items.size, 0);
+    assert.equal(env.rules.items.length, 0);
+});
+
 test('connectNulls: "Connect null values" w panelach i podsumowaniu - plan pokazuje zmianę, --update ją ustawia', async () => {
     const env = setup(['M,LPAR=L1,SGN=SG1,MYTYPE=1']);
     await env.service.apply('storage');
@@ -409,4 +441,178 @@ test('diffQueries: "hidden" zapytania, wyrażenia i progu - ukrycie i odkrycie z
     // stan zapisany w Grafanie (brak "hide" = widoczne) a blueprint z hidden: false - bez zmian
     const again = diffQueries(queries.map(q => (q.hidden ? q : { ...q, hidden: undefined })), desired, new Set());
     assert.deepEqual(again.changes, []);
+});
+
+const hsmTemplate = {
+    id: 7, uid: 'mf-hsm-{dashboard:lower}', title: '{dashboard} - HSM', tags: ['hsm', '{dashboard:lower}'], schemaVersion: 41,
+    templating: { list: [
+        { type: 'datasource', name: 'ds', query: 'influxdb', current: {} },
+        { type: 'constant', name: 'sysname', query: '{dashboard}', hide: 2, options: [{ text: '{dashboard}', value: '{dashboard}' }] },
+    ] },
+    panels: [
+        { id: 1, type: 'row', title: 'Overview', panels: [] },
+        { id: 2, type: 'stat', title: 'Events', datasource: { uid: '${ds}' }, targets: [{ refId: 'A', query: 'SELECT sum("events") FROM "E" WHERE "sysname" = \'$sysname\'' }],
+            fieldConfig: { defaults: { thresholds: { steps: [{ color: 'green', value: null }] } } } },
+        { id: 3, type: 'table', title: 'Errors', transformations: [], targets: [{ refId: 'A', query: 'SELECT * FROM "E"' }] },
+    ],
+};
+
+test('dashboardTemplate: dashboard z szablonu na każdy system - plan, zmiany ręczne, --update, przejęcie importu, folder, --prune, remove', async () => {
+    const env = setup(['M,LPAR=SYS1,SGN=x,MYTYPE=1', 'M,LPAR=SYS2,SGN=x,MYTYPE=1', 'M,LPAR=SYS3,SGN=x,MYTYPE=1']);
+    env.metrics.inactiveKeys.add('M,LPAR=SYS3,SGN=x,MYTYPE=1');
+    const props = { dashboardTemplate: hsmTemplate, alert: undefined, grouping: { dashboardTag: 'LPAR', panelTag: 'LPAR' } };
+    env.change(props);
+    // SYS2 zaimportowany wcześniej ręcznie (ten sam UID, bez tagu blueprintu, inne źródło danych)
+    await env.dashboards.saveDocument({ uid: 'mf-hsm-sys2', folderUid: 'reczny', spec: { title: 'SYS2 - HSM', tags: ['hsm'], panels: [] } }, false);
+
+    const first = await env.service.apply('storage');
+    assert.deepEqual(first.map(r => [r.dashboardUid, r.status, r.actions.map(a => `${a.type}${a.skipped ? ' [pominięte]' : ''}`)]), [
+        ['mf-hsm-sys1', 'created', ['create-dashboard']],
+        ['mf-hsm-sys2', 'unchanged', ['move-dashboard [pominięte]', 'update-dashboard [pominięte]']],
+        ['mf-hsm-sys3', 'inactive', []],
+    ]);
+    const sys1 = env.dashboards.documents.get('mf-hsm-sys1')!;
+    assert.equal(sys1.folderUid, 'f');
+    assert.equal(sys1.spec.title, 'SYS1 - HSM');
+    assert.deepEqual(sys1.spec.tags, ['hsm', 'sys1', 'auto', 'blueprint:storage']);
+    assert.equal(sys1.spec.id, undefined);
+    const vars = (sys1.spec.templating as { list: Record<string, unknown>[] }).list;
+    assert.deepEqual(vars[0].current, { selected: true, text: 'ds', value: 'ds' }); // źródło danych bez ręcznego wyboru
+    assert.deepEqual([vars[1].query, 'options' in vars[1]], ['SYS1', false]);
+    assert.equal((await env.service.preview('storage')).dashboards[0].panels.map(p => p.title).join(), 'Events,Errors');
+
+    // Grafana normalizuje zapis (bez null i pustych list, własne pola domyślne, nowszy schemaVersion) - to nie są zmiany
+    const normalized = structuredClone(sys1.spec) as Record<string, any>;
+    Object.assign(normalized, { schemaVersion: 42, weekStart: '', links: [], timepicker: {} });
+    delete normalized.panels[1].fieldConfig.defaults.thresholds.steps[0].value;
+    delete normalized.panels[2].transformations;
+    env.dashboards.documents.set('mf-hsm-sys1', { ...sys1, spec: normalized });
+    // dashboard spoza blueprintu: samo --update go nie rusza (np. cron), przejęcie tylko z --adopt
+    const notAdopted = await env.service.apply('storage', { update: true });
+    assert.deepEqual(notAdopted[1].actions.map(a => a.skipped), [
+        'dashboard spoza blueprintu (brak tagu blueprint:<nazwa>) - przejęcie wymaga --adopt i --update',
+        'dashboard spoza blueprintu (brak tagu blueprint:<nazwa>) - przejęcie wymaga --adopt i --update',
+    ]);
+    assert.equal(env.dashboards.documents.get('mf-hsm-sys2')!.folderUid, 'reczny');
+    // przejęty SYS2 nadpisany szablonem i przeniesiony do folderu blueprintu
+    const second = await env.service.apply('storage', { update: true, adopt: true });
+    assert.deepEqual(second.map(r => [r.dashboardUid, r.status]), [['mf-hsm-sys1', 'unchanged'], ['mf-hsm-sys2', 'updated'], ['mf-hsm-sys3', 'inactive']]);
+    assert.match(second[1].actions[1].details!, /przejęcie dashboardu/);
+    assert.equal(env.dashboards.documents.get('mf-hsm-sys2')!.folderUid, 'f');
+
+    // zmiana ręczna w Grafanie: plan pokazuje panel i pole, --update przywraca szablon
+    const edited = env.dashboards.documents.get('mf-hsm-sys1')!;
+    (edited.spec.panels as any[])[1].targets[0].query = 'SELECT 1';
+    (edited.spec.panels as any[]).push({ type: 'text', title: 'Notatka' });
+    env.dashboards.documents.set('mf-hsm-sys1', edited);
+    const plan = await env.service.plan('storage');
+    assert.deepEqual(plan[0].actions[0].changes!.map(c => c.field), ['panel "Events [stat]": targets', 'panel "Notatka [text]"']);
+    await env.service.apply('storage', { update: true });
+    assert.equal(((env.dashboards.documents.get('mf-hsm-sys1')!.spec.panels as any[]).length), 3);
+
+    // folder blueprintu zmieniony - przeniesienie z --update; dane SYS2 znikają - usunięcie z --prune
+    env.change({ ...props, folderUid: 'mf-hsm' });
+    env.metrics.inactiveKeys.add('M,LPAR=SYS2,SGN=x,MYTYPE=1');
+    const moved = await env.service.apply('storage', { update: true, prune: true });
+    assert.deepEqual(moved.map(r => [r.dashboardUid, r.status, r.actions.map(a => a.type).join()]), [
+        ['mf-hsm-sys1', 'updated', 'move-dashboard'], ['mf-hsm-sys2', 'deleted', 'delete-dashboard'], ['mf-hsm-sys3', 'inactive', ''],
+    ]);
+    assert.equal(env.dashboards.documents.get('mf-hsm-sys1')!.folderUid, 'mf-hsm');
+
+    // remove: tylko dashboardy z tagiem blueprintu
+    await env.dashboards.saveDocument({ uid: 'mf-hsm-sys3', folderUid: 'x', spec: { title: 'obcy', tags: [] } }, false);
+    const removed = await env.service.remove('storage');
+    assert.deepEqual(removed.map(r => [r.dashboardUid, r.status, r.actions.map(a => a.skipped ?? 'ok')]), [
+        ['mf-hsm-sys1', 'deleted', ['ok']], ['mf-hsm-sys2', 'unchanged', []], ['mf-hsm-sys3', 'unchanged', ['brak tagu blueprint:storage - dashboard nie pochodzi z tego blueprintu']],
+    ]);
+    assert.deepEqual([...env.dashboards.documents.keys()], ['mf-hsm-sys3']);
+});
+
+test('dashboardTemplate: walidacja - uid z {dashboard}, wymagany dashboardTag, bez paneli generowanych i alertów', () => {
+    const base = { ...baseProps, alert: undefined, dashboardTemplateFile: 't.json' };
+    assert.throws(() => new Blueprint({ ...base, dashboardTemplate: { ...hsmTemplate, uid: 'stały' } }), /uid.*\{dashboard\}/);
+    assert.throws(() => new Blueprint({ ...base, grouping: { panelTag: 'SGN' }, dashboardTemplate: hsmTemplate }), /dashboardTag/);
+    // alert przy szablonie: własne zapytanie i panel szablonu do wykresu w mailu
+    assert.throws(() => new Blueprint({ ...base, dashboardTemplate: hsmTemplate, alert: baseProps.alert }), /wymaga alert\.queries albo queries\.alert/);
+    const withQuery = { ...baseProps.alert!, queries: [{ refId: 'A', query: 'SELECT max("x") FROM "E" WHERE {where} AND $timeFilter' }] };
+    assert.throws(() => new Blueprint({ ...base, dashboardTemplate: hsmTemplate, alert: withQuery }), /wymaga alert\.panelTitle/);
+    assert.throws(() => new Blueprint({ ...base, dashboardTemplate: hsmTemplate, alert: { ...withQuery, panelTitle: 'Brak' } }), /"Brak" nie jest tytułem/);
+    assert.throws(() => new Blueprint({ ...base, dashboardTemplate: hsmTemplate, extraQueries: [{ query: 'x' }] }), /nie łączy się z extraQueries/);
+    assert.throws(() => new Blueprint({ ...base, dashboardTemplate: hsmTemplate }).renderTemplate('SYS 1'), /UID "mf-hsm-sys 1"/);
+});
+
+test('dashboardTemplate + alert: reguła dashboardu powiązana z panelem szablonu - nowa, zmiana z --update, pauza, --prune, remove', async () => {
+    const env = setup(['M,LPAR=SYS1,SGN=x,MYTYPE=1', 'M,LPAR=SYS2,SGN=x,MYTYPE=1']);
+    const alert = {
+        ...baseProps.alert!, condition: { threshold: 0, evaluator: 'gt' as const, reducer: 'max' as const }, ruleGroup: 'hsm-{dashboard}',
+        labels: { severity: 'error' }, noDataState: 'OK' as const, panelTitle: 'Events',
+        queries: [{ refId: 'A', query: 'SELECT max("level") FROM "E" WHERE {where} AND $timeFilter GROUP BY "task"' }],
+    };
+    const props = { dashboardTemplate: hsmTemplate, alert, grouping: { dashboardTag: 'LPAR', panelTag: 'LPAR' } };
+    env.change(props);
+    // SYS2 zaimportowany ręcznie - bez --adopt reguła też nie powstaje
+    await env.dashboards.saveDocument({ uid: 'mf-hsm-sys2', folderUid: 'reczny', spec: { title: 'SYS2 - HSM', tags: ['hsm'], panels: [] } }, false);
+
+    const first = await env.service.apply('storage');
+    const adopt = 'dashboard spoza blueprintu (brak tagu blueprint:<nazwa>) - przejęcie wymaga --adopt i --update';
+    assert.deepEqual(actions(first), [
+        'create-dashboard SYS1 - HSM', 'create-rule [ERROR] SYS1 - HSM / Events',
+        `move-dashboard SYS2 - HSM [${adopt}]`, `update-dashboard SYS2 - HSM [${adopt}]`, `create-rule [ERROR] SYS2 - HSM / Events [${adopt}]`,
+    ]);
+    const [rule] = env.rules.items;
+    const p = rule.toProps();
+    assert.deepEqual([p.dashboardUid, p.panelId, p.datasourceUid, p.folderUid, p.ruleGroup, p.noDataState, p.execErrState],
+        ['mf-hsm-sys1', 2, 'ds', 'f', 'hsm-SYS1', 'OK', 'Error']);
+    // jedno zapytanie A - kształt standardowy (jak po odczycie z Grafany: bez "nodes")
+    assert.deepEqual([p.query, p.nodes], ['SELECT max("level") FROM "E" WHERE "LPAR" = \'SYS1\' AND $timeFilter GROUP BY "task"', undefined]);
+    assert.equal(p.showOnChart, false); // własne zapytanie - bez progu na wykresie panelu
+    const preview = await env.service.preview('storage');
+    assert.deepEqual(preview.dashboards[0].panels.map(x => x.alert), ['[ERROR] SYS1 - HSM / Events', null]);
+
+    // drugi przebieg bez zmian; zmiana progu - plan, --update
+    assert.deepEqual(actions(await env.service.apply('storage')).filter(a => !a.includes('SYS2')), []);
+    env.change({ ...props, alert: { ...alert, condition: { ...alert.condition, threshold: 1 } } });
+    assert.deepEqual(actions(await env.service.plan('storage')).filter(a => !a.includes('SYS2')),
+        ['update-rule [ERROR] SYS1 - HSM / Events [wymaga --update]']);
+    await env.service.apply('storage', { update: true });
+    assert.equal(env.rules.items[0].toProps().condition.threshold, 1);
+
+    // SYS1 bez danych: pauza reguły; --prune usuwa dashboard razem z regułą
+    env.metrics.inactiveKeys.add('M,LPAR=SYS1,SGN=x,MYTYPE=1');
+    assert.deepEqual(actions(await env.service.apply('storage')).filter(a => !a.includes('SYS2')),
+        ['delete-dashboard SYS1 - HSM [wymaga --prune]', 'pause-rule [ERROR] SYS1 - HSM / Events']);
+    assert.equal(env.rules.items[0].toProps().isPaused, true);
+    assert.deepEqual(actions(await env.service.apply('storage', { prune: true })).filter(a => !a.includes('SYS2')),
+        ['delete-dashboard SYS1 - HSM', 'delete-rule [ERROR] SYS1 - HSM / Events']);
+    assert.deepEqual([env.rules.items.length, env.dashboards.documents.has('mf-hsm-sys1')], [0, false]);
+
+    // dane wracają: dashboard i reguła od nowa; remove usuwa oba
+    env.metrics.inactiveKeys.clear();
+    await env.service.apply('storage');
+    assert.equal(env.rules.items.length, 1);
+    const removed = await env.service.remove('storage');
+    assert.deepEqual(removed[0].actions.map(a => a.type), ['delete-rule', 'delete-dashboard']);
+    assert.equal(env.rules.items.length, 0);
+});
+
+test('inactiveAfterHours = 0: bez sprawdzania aktywności - serie bez świeżych danych są aktywne', async () => {
+    const env = setup(['M,LPAR=L1,SGN=SG1,MYTYPE=1', 'M,LPAR=L1,SGN=SG2,MYTYPE=1']);
+    env.metrics.inactiveKeys.add('M,LPAR=L1,SGN=SG2,MYTYPE=1');
+    env.change({ inactiveAfterHours: 0 });
+    const preview = await env.service.preview('storage');
+    assert.equal(preview.inactiveAfterHours, 0);
+    assert.deepEqual(preview.dashboards[0].panels.map(p => [p.title, p.active]), [['L1 / SG1', true], ['L1 / SG2', true]]);
+});
+
+test('Zmiana datasourceUid blueprintu: plan pokazuje źródło danych paneli i reguł, --update je przełącza', async () => {
+    const env = setup(['M,LPAR=L1,SGN=SG1,MYTYPE=1']);
+    await env.service.apply('storage');
+    env.change({ datasourceUid: 'influxdb-mf' });
+    const plan = await env.service.plan('storage');
+    const fields = plan[0].actions.map(a => `${a.type}: ${(a.changes ?? []).map(c => `${c.field} ${c.before} -> ${c.after}`).join()}`);
+    assert.deepEqual(fields, ['update-panel: datasourceUid ds -> influxdb-mf', 'update-rule: datasourceUid ds -> influxdb-mf']);
+    await env.service.apply('storage', { update: true });
+    assert.equal(env.dashboard().panels[0].datasourceUid, 'influxdb-mf');
+    assert.equal(env.rules.items[0].toProps().datasourceUid, 'influxdb-mf');
+    assert.deepEqual(actions(await env.service.plan('storage')), []);
 });

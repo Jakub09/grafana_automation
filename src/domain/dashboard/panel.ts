@@ -43,6 +43,11 @@ export interface PanelProps {
     /** Grafana "Min interval": najmniejszy $__interval panelu, np. "1d" przy danych dziennych (mniej pustych kubełków) */
     minInterval?: string;
     queries: PanelQuery[];
+    /**
+     * Zmienne dashboardu (np. z szablonu: sysname, host_id, ds) z bieżącymi wartościami - do podstawienia w zapytaniach
+     * i źródle danych przy rysowaniu poza Grafaną (mail z alertem, raport). Tylko odczyt - nie trafia do Grafany.
+     */
+    variables?: Record<string, string>;
     /** Oryginalna konfiguracja z systemu źródłowego - zachowywana przy zapisie */
     passthrough?: unknown;
 }
@@ -75,6 +80,7 @@ export class Panel {
             gridPos: { ...props.gridPos },
             queries: props.queries.map(q => ({ ...q, ...(q.condition ? { condition: { ...q.condition, params: [...q.condition.params] } } : {}) })),
             thresholds: props.thresholds?.map(t => ({ ...t })),
+            ...(props.variables ? { variables: { ...props.variables } } : {}),
         };
     }
 
@@ -122,6 +128,7 @@ export class Panel {
     public get thresholds(): readonly PanelThreshold[] | undefined { return this.props.thresholds; }
     public get spanNulls(): boolean | number | undefined { return this.props.spanNulls; }
     public get minInterval(): string | undefined { return this.props.minInterval; }
+    public get variables(): Readonly<Record<string, string>> | undefined { return this.props.variables; }
     public get queries(): readonly PanelQuery[] { return this.props.queries; }
 
     public get visibleQueries(): PanelQuery[] {

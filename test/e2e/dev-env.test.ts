@@ -61,6 +61,11 @@ async function resetDevEnvironment(config: AppConfig, c: Container): Promise<voi
         if (!res.ok || body.includes('"error"')) throw new Error(`InfluxDB: ${q} - HTTP ${res.status} ${body}`);
     }
     await seedHistory(config.influxdb.url, db);
+    // seed tworzy historię od nowa, względem dzisiejszej daty - historia prognoz z pamięci podręcznej (poprzednie
+    // uruchomienia, inne chwile pomiarów) zmieszałaby się z nową
+    if (config.reports.cachePath) {
+        for (const suffix of ['', '-wal', '-shm']) await fs.rm(`${config.reports.cachePath}${suffix}`, { force: true });
+    }
     for (const name of DEV_BLUEPRINTS) await c.provisioning.remove(name);
 }
 
@@ -331,7 +336,7 @@ describe('E2E: środowisko dev', { skip: !E2E && 'uruchom przez: npm run test:e2
         assert.equal(mail.Inline.length, 2);
         assert.deepEqual(mail.Attachments.map(a => a.ContentType), ['application/pdf']);
         assert.match(mail.HTML, /Brak danych dla wykresu/);
-        assert.match(mail.HTML, /width="760"/);
+        assert.match(mail.HTML, /width="910"/);
         // analizy: średnia krocząca (legenda wykresu) i trend z prognozą progu (notatka)
         assert.match(mail.HTML, /Typ 1: trend \+[\d,]+ GB\/dobę, osiągnie 2 TB ok\. \d{2}\.\d{2}\.\d{4}/);
 

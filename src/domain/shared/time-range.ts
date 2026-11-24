@@ -143,6 +143,27 @@ export class TimeRange {
         return TimeRange.of(add(this.from, amount, unit), to);
     }
 
+    /** Ten sam okres n lat wcześniej (te same daty), np. wrzesień 2026 -> wrzesień 2025; 29.02 -> 28.02 */
+    public yearsBack(years: number): TimeRange {
+        const to = new Date(add(new Date(this.to.getTime() + 1), -years, 'y').getTime() - 1);
+        const from = add(this.from, -years, 'y');
+        // doba kończąca się 29.02: oba końce trafiają na 28.02 - zostaje ta sama długość
+        return from < to ? TimeRange.of(from, to) : TimeRange.of(new Date(to.getTime() - (this.to.getTime() - this.from.getTime())), to);
+    }
+
+    /** Chwila sprzed n lat na osi bieżącego okresu (ta sama data i godzina); null - 29.02 bez odpowiednika */
+    public static yearsForward(timestamp: number, years: number): number | null {
+        const date = new Date(timestamp);
+        const shifted = add(date, years, 'y');
+        return shifted.getDate() === date.getDate() ? shifted.getTime() : null;
+    }
+
+    /** Rok zakresu do opisów: "2026", a gdy zakres obejmuje przełom roku - "2025/2026" */
+    public get yearLabel(): string {
+        const from = this.from.getFullYear(), to = this.to.getFullYear();
+        return from === to ? String(to) : `${from}/${to}`;
+    }
+
     public get durationSeconds(): number {
         return (this.to.getTime() - this.from.getTime()) / 1000;
     }

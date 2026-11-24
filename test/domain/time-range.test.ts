@@ -54,6 +54,23 @@ test('Okres porównawczy: poprzedni tej samej długości albo przesunięcie kale
     assert.throws(() => september.shiftedBack('wczoraj'), ValidationError);
 });
 
+test('Ten sam okres w poprzednich latach: te same daty, 29 lutego, opis roku, przesunięcie punktów na bieżącą oś', () => {
+    const now = new Date(2028, 2, 14, 12, 0);
+    // luty 2028 (29 dni) -> luty 2027 (28 dni) i luty 2024 (29 dni)
+    const february = TimeRange.fromSpec({ from: 'now-1M/M', to: 'now-1M/M' }, now);
+    assert.deepEqual([february.yearsBack(1).from, february.yearsBack(1).to], [new Date(2027, 1, 1), new Date(2027, 1, 28, 23, 59, 59, 999)]);
+    assert.equal(february.yearsBack(4).to.getTime(), new Date(2024, 1, 29, 23, 59, 59, 999).getTime());
+    assert.deepEqual([february.yearLabel, february.yearsBack(1).yearLabel], ['2028', '2027']);
+    assert.equal(TimeRange.of(new Date(2026, 11, 1), new Date(2027, 1, 1)).yearLabel, '2026/2027');
+    // ostatnia doba uruchomiona 29.02 - zakres nie może się zapaść
+    const day = TimeRange.fromSpec('24h', new Date(2028, 1, 29, 10, 0)).yearsBack(1);
+    assert.equal(day.durationSeconds, 86_400);
+    assert.deepEqual(day.to, new Date(2027, 1, 28, 10, 0));
+    // ta sama data mimo 29.02 między nimi; 29.02 bez odpowiednika jest pomijany
+    assert.equal(TimeRange.yearsForward(new Date(2027, 5, 1, 8).getTime(), 1), new Date(2028, 5, 1, 8).getTime());
+    assert.equal(TimeRange.yearsForward(new Date(2028, 1, 29, 8).getTime(), 1), null);
+});
+
 test('Miesiące z przycięciem dnia jak w Grafanie: now-1M/M 31 marca to luty, nie marzec', () => {
     const local = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h);
     const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

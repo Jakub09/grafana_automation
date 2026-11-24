@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <title>Prognoza - Walidacja historyczna</title>
+  <!-- Próbka z "npm run samples" (tools/report-samples.ts) - plik jest nadpisywany. Wygląd zmieniaj w templates/report/report.css. -->
+  <link rel="stylesheet" href="../report.css">
+  <style>
+  .probka-opis { max-width: 960px; margin: 0 auto; padding: 20px 8px 0; font: 13px/1.6 Arial, Helvetica, sans-serif; color: #444; }
+  .probka-opis code { font-family: Consolas, monospace; background: #fff; border: 1px solid #ccc; padding: 0 4px; }
+  .probka-opis h1 { font-size: 18px; margin: 0 0 4px; color: #111; }
+  .probka-opis h2 { font-size: 15px; margin: 0; color: #111; }
+</style>
+</head>
+<body>
+<div class="probka-opis"><h1>Prognoza - Walidacja historyczna</h1>Klasy: <code>.ga-bad</code> <code>.ga-good</code> <code>.ga-num</code> <code>.ga-table</code> <code>.ga-table-title</code> <code>.ga-td</code> <code>.ga-text</code> <code>.ga-th</code> <code>.ga-tr-alt</code><br><a href="index.html">wszystkie próbki</a></div>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="ga-bg"><tr><td align="center" class="ga-outer">
+<table role="presentation" width="960" cellspacing="0" cellpadding="0" border="0" class="ga-container"><tr>
+
+<!-- ELEMENT: Prognoza - Walidacja historyczna -->
+<td class="ga-content">
+<h5 class="ga-table-title">Walidacja historyczna (backtest, okna po 365 dni)</h5>
+<table align="center" cellspacing="0" cellpadding="0" class="ga-table">
+  <thead>
+    <tr>
+      <th class="ga-th ga-text">Początek okna</th>
+      <th class="ga-th">Rzeczywiste maksimum</th>
+      <th class="ga-th">Prognoza P50</th>
+      <th class="ga-th">Prognoza P95</th>
+      <th class="ga-th">Poniżej P95</th>
+      <th class="ga-th">Błąd P50</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ga-td ga-text">25.11.2023</td>
+      <td class="ga-td ga-num">6,11 TB</td>
+      <td class="ga-td ga-num">6,06 TB</td>
+      <td class="ga-td ga-num">6,18 TB</td>
+      <td class="ga-td ga-good">tak</td>
+      <td class="ga-td ga-num">-0,9%</td>
+    </tr>
+    <tr class="ga-tr-alt">
+      <td class="ga-td ga-text">25.07.2024</td>
+      <td class="ga-td ga-num">6,96 TB</td>
+      <td class="ga-td ga-num">6,76 TB</td>
+      <td class="ga-td ga-num">6,88 TB</td>
+      <td class="ga-td ga-bad">NIE</td>
+      <td class="ga-td ga-num">-2,9%</td>
+    </tr>
+    <tr>
+      <td class="ga-td ga-text">26.03.2025</td>
+      <td class="ga-td ga-num">8,43 TB</td>
+      <td class="ga-td ga-num">7,44 TB</td>
+      <td class="ga-td ga-num">7,55 TB</td>
+      <td class="ga-td ga-bad">NIE</td>
+      <td class="ga-td ga-num">-11,8%</td>
+    </tr>
+    <tr class="ga-tr-alt">
+      <td class="ga-td ga-text">24.11.2025</td>
+      <td class="ga-td ga-num">9,89 TB</td>
+      <td class="ga-td ga-num">9,32 TB</td>
+      <td class="ga-td ga-num">9,61 TB</td>
+      <td class="ga-td ga-bad">NIE</td>
+      <td class="ga-td ga-num">-5,8%</td>
+    </tr>
+  </tbody>
+  </table>
+</td>
+<!-- /ELEMENT -->
+
+</tr></table>
+</td></tr></table>
+</body>
+</html>

@@ -143,6 +143,7 @@ export const provisioningApplySchema = z.object({
     dryRun: z.boolean().default(false).describe('Tylko plan zmian (pełny diff), bez zapisu'),
     update: z.boolean().default(false).describe('Dociągnij istniejące panele i reguły do blueprintu (zapytania, jednostki, progi)'),
     prune: z.boolean().default(false).describe('Usuń panele i dashboardy nieaktywnych serii (zamiast pauzować reguły)'),
+    adopt: z.boolean().default(false).describe('Szablon dashboardu: przejmij dashboard o tym samym UID spoza blueprintu (np. import ręczny)'),
 }).strict();
 
 export const provisioningRemoveSchema = z.object({
@@ -154,6 +155,7 @@ const flag = z.enum(['true', 'false']).optional().transform(v => v === 'true');
 export const provisioningPlanQuerySchema = z.object({
     update: flag.describe('true - zmiany istniejących paneli i reguł nie są oznaczane jako pominięte'),
     prune: flag.describe('true - usunięcia nieaktywnych paneli i dashboardów nie są oznaczane jako pominięte'),
+    adopt: flag.describe('true - przejęcie dashboardów spoza blueprintu (szablon dashboardu) nie jest oznaczane jako pominięte'),
 });
 
 export const queueFilterSchema = z.object({
@@ -169,7 +171,7 @@ export const cascadeQuerySchema = z.object({
     cascade: z.enum(['true', 'false']).optional().describe('false - nie usuwaj powiązanych reguł alertów'),
 });
 
-const formats = z.array(z.enum(['html', 'pdf']));
+const formats = z.array(z.enum(['html', 'pdf', 'package']));
 
 export const runReportSchema = z.object({
     email: z.boolean().optional().describe('Wysyłka e-mail (domyślnie wg definicji)'),

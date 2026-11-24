@@ -56,17 +56,17 @@ test('HTTP: X-Request-Id (własny albo nadany) i wpis w logu z tym samym "op"', 
     assert.ok(entries.some(e => e.op === 'moje-id-1'));
 });
 
-test('HTTP: plan i apply provisioningu przekazują flagi update/prune', async () => {
+test('HTTP: plan i apply provisioningu przekazują flagi update/prune/adopt', async () => {
     const plan = await fetch(`${base()}/api/provisioning/blueprints/storage/plan?update=true`, { headers: auth });
     assert.equal(plan.status, 200);
     const apply = await fetch(`${base()}/api/provisioning/blueprints/storage/apply`, {
         method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ prune: true }),
     });
     assert.equal(apply.status, 201);
-    assert.deepEqual(await apply.json(), { dryRun: false, update: false, prune: true, results: [] });
+    assert.deepEqual(await apply.json(), { dryRun: false, update: false, prune: true, adopt: false, results: [] });
     assert.deepEqual(calls, [
-        { method: 'plan', args: ['storage', { update: true, prune: false }] },
-        { method: 'apply', args: ['storage', { dryRun: false, update: false, prune: true }] },
+        { method: 'plan', args: ['storage', { update: true, prune: false, adopt: false }] },
+        { method: 'apply', args: ['storage', { dryRun: false, update: false, prune: true, adopt: false }] },
     ]);
 
     const invalid = await fetch(`${base()}/api/provisioning/blueprints/storage/apply`, {
@@ -99,7 +99,7 @@ test('OpenAPI: wszystkie trasy z kontrolerów, parametry, treści żądań i aut
     assert.deepEqual(doc.paths['/health'].get.security, []);
     assert.equal(doc.paths['/api/dashboards'].get.security, undefined); // globalne: bearer
     assert.deepEqual(doc.paths['/api/provisioning/blueprints/{name}/plan'].get.parameters.map((p: { name: string }) => p.name),
-        ['name', 'update', 'prune']);
+        ['name', 'update', 'prune', 'adopt']);
 
     const page = await fetch(`${base()}/api/docs`);
     assert.match(await page.text(), /SwaggerUIBundle/);

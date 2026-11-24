@@ -21,6 +21,11 @@ dla każdego SG z alertem ([schematy.md](schematy.md#jedna-reguła-wielowymiarow
 w Grafanie też zadziała, jeśli w Grafanie ustawisz jej powiązanie z panelem (*Link dashboard and panel*). Bez tego
 mail przyjdzie z komunikatem „brak wykresu”.
 
+Reguła blueprintu z **szablonem dashboardu** (`dashboardTemplate` + `alert.panelTitle`) jest powiązana z panelem
+szablonu ([schematy.md](schematy.md#szablon-dashboardu-dashboardtemplate)). Zapytania takich paneli zawierają zmienne
+dashboardu (`$sysname`, `$host_id`, źródło danych `${ds}`); przy rysowaniu wykresu są podstawiane bieżącymi wartościami
+z dashboardu: stała – jej wartość, „All” – `.*`, kilka wybranych wartości – `(a|b)` (jak format regex Grafany).
+
 ## Zawartość maila
 
 - **Nagłówek** w kolorze stanu: czerwony (alert aktywny), pomarańczowy (brak danych), fioletowy (błąd źródła

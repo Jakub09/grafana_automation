@@ -7,6 +7,9 @@ powstają **dashboardy, panele, serie i reguły alertów** w Grafanie. Każdy ro
 |---|---|---|
 | `storage-space.json` | `HF.STG_SPACE` (tagi LPAR, SGN, MYTYPE) | dashboard na LPAR, panel na storage group, seria na MYTYPE |
 | `system-memory.json` | `SYS.MEMORY` (tag SYSTEM, pola USED/CACHED/FREE) | jeden dashboard, panel na system, seria na pole |
+| `influxdb_internal.json` | baza `_internal` InfluxDB (monitoring samego InfluxDB) | dashboard na serwer (`hostname`), 30 **stałych paneli** |
+| `mf_hsm.json` | `MF.HSM.EVENT` i pozostałe `MF.HSM.*` (loader z MF/HSM_monitoring) | dashboard na system (`sysname`) z **szablonu** `templates/mf-hsm.json`: 32 panele (stat, tabele, state-timeline…) |
+| `mf_lpar_backup_tape.json` | `MF.BKP.HSM`, `MF.BKP.RMM`, `MF.TAPE.CAPACITY`, `TAPE.CAPACITY.MF`, `MF.VTS.TAPE.DISTRIB` | dashboard na LPAR z HSM, RMM i VTS razem: 15 **stałych paneli** (VTS bez tagu LPAR - wszystkie klastry) |
 
 Schematów może być dowolnie wiele. `provision apply --all` (np. z crona) synchronizuje wszystkie.
 
@@ -70,21 +73,118 @@ panel. Zawsze go sprawdź i dodaj sekcję `alert`, jeśli schemat ma mieć alert
 | `grouping.seriesTag` | – | tag, którego każda wartość daje serię na panelu; alert jest wtedy wielowymiarowy (instancja na wartość) |
 | `filters` | – | `{ "<tag>": { "include": [...], "exclude": [...] } }`; wzorce z `*`, np. `"PROD*"`, `"*_OLD"` |
 | `database` | – | baza InfluxDB, gdy inna niż `INFLUXDB_DATABASE` |
-| `datasourceUid` | – | źródło danych Grafany dla tej bazy, gdy inne niż `INFLUXDB_DATASOURCE_UID` |
-| `folderUid` | – | folder Grafany, gdy inny niż `GRAFANA_FOLDER_UID` |
+| `datasourceUid` | – | źródło danych Grafany dla tej bazy, gdy inne niż `INFLUXDB_DATASOURCE_UID`; blueprinty MF (baza `mfmetrics`): `influxdb-mf`. Zmiana przełącza istniejące panele i reguły z `apply --update` |
+| `folderUid` | – | folder Grafany, gdy inny niż `GRAFANA_FOLDER_UID` (UID z adresu folderu: `/dashboards/f/<uid>/...`); zmiana przenosi istniejące dashboardy z `--update` ([niżej](#zmiana-folderu)) |
 | `dashboardTitle`, `panelTitle`, `seriesAlias` | – | wzorce: `{measurement}` `{dashboard}` `{panel}` `{series}` |
 | `unit` | – | jednostka Grafany, np. `decgbytes` (wykresy w mailach przeliczają GB → TB → PB), `percent` |
 | `axisLabel`, `tags` | – | opis osi Y, tagi dashboardu |
 | `queries.panel`, `queries.alert` | – | własne szablony zapytań (niżej) |
+| `panels` | – | **stałe panele**: ta sama lista paneli na każdym dashboardzie zamiast panelu na wartość `panelTag` ([niżej](#stałe-panele-panels)) |
+| `dashboardTemplate` | – | **szablon dashboardu**: gotowy JSON Grafany (dowolne panele, zmienne, adnotacje), dashboard na każdą wartość `dashboardTag` ([niżej](#szablon-dashboardu-dashboardtemplate)) |
 | `panelQueries` | – | **własna lista zapytań panelu** (z `refId`), także wyrażenia `$A / $B` ([niżej](#wyrażenia-i-własne-zapytania-w-panelach-panelqueries)) |
 | `connectNulls` | – | Grafana *Connect null values* w panelach i podsumowaniu: `true` = *Always*, `false` = *Never*, `"1h"` = *Threshold* (łączy przerwy krótsze niż 1 h). Bez klucza ustawienie w Grafanie się nie zmienia. Istniejące panele zmienia `provision apply --update`. Wykresy w mailach i raportach zawsze łączą linię nad pustymi kubełkami |
 | `minInterval` | – | Grafana *Min interval* paneli i podsumowania, np. `"1d"` przy danych dziennych ([niżej](#dane-aktualizowane-rzadko-np-raz-dziennie)) |
 | `dashboard` | – | `{ "refresh": "", "timeFrom": "now-30d" }`: odświeżanie dashboardów (`""` = wyłączone, domyślnie `5m`) i domyślny zakres czasu |
 | `layout` | – | układ paneli: `{ "panelsPerRow": 3, "panelHeight": 8 }` ([niżej](#układ-paneli-layout)) |
 | `extraQueries` | – | dodatkowe zapytania w każdym panelu, np. linia progu ([niżej](#dodatkowe-zapytania-w-panelu-extraqueries)) |
-| `inactiveAfterHours` | – | próg nieaktywności dla tego schematu (domyślnie `SERIES_INACTIVE_AFTER_HOURS`) |
+| `inactiveAfterHours` | – | próg nieaktywności dla tego schematu (domyślnie `SERIES_INACTIVE_AFTER_HOURS`); `0` – bez sprawdzania aktywności ([niżej](#nieaktywne-serie)) |
 | `summaryPanel` | – | panel podsumowania na górze każdego dashboardu (niżej) |
-| `alert` | – | reguła alertu dla każdego panelu (niżej) |
+| `alert` | – | reguła alertu dla każdego panelu (niżej); przy `dashboardTemplate` – reguła na dashboard powiązana z panelem szablonu |
+
+### Szablon dashboardu (`dashboardTemplate`)
+
+Gdy dashboard ma panele, których blueprint nie generuje (stat, tabele z transformacjami, state-timeline, kilka osi,
+adnotacje, zmienne), blueprint może wskazać **gotowy JSON dashboardu**. Aplikacja tworzy z niego dashboard dla
+każdej wartości `dashboardTag` znalezionej w danych. Nowy system w danych oznacza nowy dashboard, bez generowania
+i importu plików.
+
+```json
+{
+  "measurement": "MF.HSM.EVENT",
+  "field": "events",
+  "grouping": { "dashboardTag": "sysname" },
+  "dashboardTemplate": "templates/mf-hsm.json",
+  "folderUid": "mf-hsm",
+  "inactiveAfterHours": 720
+}
+```
+
+- **Szablon** to JSON dashboardu Grafany (ścieżka względem pliku blueprintu; `blueprints/templates/` trafia do bundle).
+  W tekstach można użyć znaczników `{dashboard}`, `{dashboard:lower}` i `{dashboard:upper}`. `uid` musi zawierać
+  `{dashboard}`, np. `"mf-hsm-{dashboard:lower}"`.
+- **Źródło danych:** zmienne typu `datasource` (np. `${ds}`) dostają źródło danych blueprintu
+  (`datasourceUid` albo `INFLUXDB_DATASOURCE_UID`). Nie trzeba go wybierać po imporcie.
+- **Tagi:** tagi szablonu, `tags` blueprintu i `blueprint:<nazwa>`. Ustawienia `dashboard` (`refresh`, `timeFrom`)
+  nadpisują te z szablonu.
+- **`plan` / `apply`:** nowy dashboard powstaje od razu. Różnice względem szablonu (zmiana szablonu albo ręczna
+  edycja w Grafanie) plan pokazuje per panel i pole, a `--update` nadpisuje dashboard szablonem. Zmiany wyglądu rób
+  więc w szablonie (albo w jego generatorze), nie w Grafanie. Normalizację Grafany (usunięte `null` i puste listy,
+  dodane pola domyślne, nowszy `schemaVersion`) plan pomija.
+- **Aktywność:** system bez danych dłużej niż `inactiveAfterHours` nie dostaje dashboardu, a istniejący jest
+  usuwany z `--prune`. Zmiana `folderUid` przenosi dashboardy z `--update`.
+- **Przejęcie:** dashboard o tym samym UID bez tagu `blueprint:<nazwa>` (np. zaimportowany wcześniej ręcznie)
+  nie jest ruszany. Plan pokazuje różnice, a przejęcie (nadpisanie szablonem i przeniesienie) wymaga
+  `apply --adopt --update`. `remove` usuwa tylko dashboardy z tagiem blueprintu.
+- **Alert** (od 2026-11-13): jedna reguła na dashboard (wartość `dashboardTag`), powiązana z panelem szablonu
+  `alert.panelTitle` (adnotacje `__dashboardUid__` / `__panelId__` – mail z wykresem tego panelu). Panele szablonu
+  mają własne zapytania, więc alert też musi mieć własne: `alert.queries` albo `queries.alert`; `{where}` to warunek
+  `dashboardTag` i filtry. Wiele instancji (np. na zadanie) daje `GROUP BY` w zapytaniu. Nowa reguła powstaje razem
+  z nowym dashboardem; dla istniejącego dashboardu i przy zmianach blueprintu – z `--update`. Dashboard bez danych:
+  reguła jest pauzowana, a `--prune` / `remove` usuwają ją razem z dashboardem. Dashboard spoza blueprintu – reguła
+  dopiero po `--adopt --update`. Przykład (`mf_hsm`):
+
+  ```json
+  "alert": {
+    "panelTitle": "Task completion check - level per task",
+    "queries": [{ "refId": "A", "query": "SELECT last(\"level_num\") FROM \"MF.HSM.TASK_CHECK\" WHERE {where} AND $timeFilter GROUP BY \"task\", \"host_id\"" }],
+    "reducer": "last", "threshold": 0, "lookbackSeconds": 93600, "pendingPeriod": "0s",
+    "noDataState": "OK", "ruleGroup": "mf-hsm-{dashboard}"
+  }
+  ```
+- **Wykres w mailu:** zmienne dashboardu (`$sysname`, `$host_id`, `${ds}`…) są podstawiane bieżącymi wartościami
+  z dashboardu (stała – wartość, „All” – `.*`, kilka wartości – `(a|b)`), także w podglądzie wykresu i raportach
+  ze źródłem `panel`.
+- **Ograniczenia:** nie łączy się z `panels`, `panelQueries`, `extraQueries`, `summaryPanel` ani `layout`. Raporty z `"blueprint"` nie mają z takiego blueprintu
+  wykresów: zapytania szablonu zawierają zmienne Grafany. W raportach użyj własnych zapytań (`queries`).
+  `grouping.panelTag` nie jest potrzebny.
+
+### Stałe panele (`panels`)
+
+Zwykle panel powstaje dla każdej wartości `panelTag` (np. dla każdego SG). Do dashboardów typu „monitoring serwera”,
+gdzie panele to tematy (pamięć, zapisy, zapytania…), służy lista **`panels`**: każdy dashboard (wartość
+`dashboardTag`) dostaje te same panele z własnymi zapytaniami.
+
+```json
+"measurement": "runtime",
+"database": "_internal",
+"field": "HeapAlloc",
+"grouping": { "dashboardTag": "hostname", "panelTag": "hostname" },
+"panels": [
+  { "title": "Serwer · pamięć sterty", "unit": "bytes", "min": 0, "queries": [
+      { "refId": "A", "alias": "HeapAlloc", "query": "SELECT max(\"HeapAlloc\") FROM \"_internal\"..\"runtime\" WHERE \"hostname\" = '{dashboard}' AND $timeFilter GROUP BY time($__interval) fill(none)" } ] },
+  { "title": "HTTP · czas odpowiedzi", "unit": "ms", "queries": [
+      { "refId": "A", "query": "SELECT non_negative_derivative(max(\"queryReqDurationNs\"), 1s) FROM ...", "hidden": true },
+      { "refId": "B", "query": "SELECT non_negative_derivative(max(\"queryReq\"), 1s) FROM ...", "hidden": true },
+      { "refId": "C", "alias": "Średnio /query", "expression": "$A / $B / 1000000" } ] }
+]
+```
+
+- `title` (wzorce `{dashboard}`, `{measurement}`), `unit`, `axisLabel`, `min`, `max`, `thresholds` (linie progów,
+  np. `[{ "value": 80, "color": "orange" }, { "value": 90, "color": "red" }]`), `queries` jak w `panelQueries`:
+  zapytania mogą czytać **dowolne pomiary** (np. `"_internal".."httpd"`), są też wyrażenia, progi, `hidden`.
+- Jedno zapytanie może dać serię na wartość tagu (`GROUP BY time($__interval), "VTSCLUSTER"`, alias `$tag_VTSCLUSTER`).
+  Wyrażenie łączy wtedy serie o tych samych tagach (`$A / ($A + $B) * 100` liczy się osobno dla każdego klastra),
+  a jego alias też może mieć `$tag_X`. W Grafanie trafia on do nazwy serii jako `${__field.labels.X}`.
+- `measurement`, `field` i `grouping` wyznaczają dashboardy i ich aktywność (seria bez danych → dashboard nieaktywny).
+  `panelTag` jest wymagany. Przy stałych panelach może to być ten sam tag co `dashboardTag`.
+- Panele są dopasowywane po tytule: `plan`, `--update`, `--prune`, `remove` i raporty z blueprintu działają jak zwykle.
+- Nie łączy się z `panelQueries`, `extraQueries`, `summaryPanel` ani `alert`.
+
+**Przeskalowanie liczników.** Pomiary typu `_internal` mają liczniki narastające od startu serwera. Tempo na sekundę
+daje `non_negative_derivative(max("pole"), 1s)` (jednostka np. `ops`, `reqps`, `Bps`). Czasy w nanosekundach zamienia
+się wyrażeniem (`$A / $B / 1000000` → ms), a wartości per shard sumuje podzapytaniem na bazę danych:
+`SELECT sum("v") FROM (SELECT last("diskBytes") AS "v" FROM ... GROUP BY time($__interval), "database", "id") ... GROUP BY time($__interval), "database"`.
+Wykresy w mailach i raportach skalują `bytes`/`Bps` (B → KB → MB → GB → TB) i dopisują `ms`, `op/s`, `req/s`.
 
 ### Sekcja `alert`
 
@@ -95,6 +195,9 @@ panel. Zawsze go sprawdź i dodaj sekcję `alert`, jeśli schemat ma mieć alert
 | `reducer` | `last` | jak zredukować serię do jednej wartości: `last`, `mean`, `max`, `min`, `sum`, `count` |
 | `field` | pierwsze pole | pole, na którym działa alert |
 | `pendingPeriod` | `5m` | jak długo warunek musi trwać, zanim alert się odpali |
+| `noDataState` | `NoData` | stan reguły przy braku danych: `NoData`, `Alerting`, `OK`. `OK`, gdy brak danych jest normalny (np. zapytanie zwraca tylko problemy) |
+| `execErrState` | `Error` | stan reguły przy błędzie zapytania: `Error`, `Alerting`, `OK` |
+| `panelTitle` | – | tylko z `dashboardTemplate` (wymagany): panel szablonu, z którym reguła jest powiązana ([wyżej](#szablon-dashboardu-dashboardtemplate)) |
 | `lookbackSeconds` | `3600` | zakres danych, które ocenia reguła |
 | `interval` | `5m` | agregacja w zapytaniu alertu |
 | `ruleGroup` | – (wymagany) | grupa reguł w Grafanie; wzorce `{dashboard}`, `{measurement}`, np. `"mf-storage-{dashboard}"` daje grupę na każdy LPAR ([dlaczego](#dużo-reguł-alertów-obciążenie-influxdb)) |
@@ -431,6 +534,8 @@ Istniejące panele dostaną nowe zapytania przy `provision apply <nazwa> --updat
   schemacie tworzy nowe panele obok starych (stare można potem usunąć ręcznie). Zmiana `seriesAlias` przy
   `--update` podmienia zapytania panelu.
 - **Nowe panele** (np. nowy storage group w danych) są dokładane do istniejących dashboardów, razem z regułą alertu.
+- Nowe dashboardy dostają tag **`blueprint:<nazwa>`** (np. `blueprint:mf_bkp_hsm`). Po nim aplikacja rozpoznaje
+  dashboard przeniesiony do innego folderu. Przy okazji można filtrować po nim listę dashboardów w Grafanie.
 - Panele, których blueprint nie generuje (dodane ręcznie), i reguły założone ręcznie **nigdy nie są ruszane**.
 
 Co robi każdy tryb:
@@ -454,6 +559,32 @@ wymagające flagi oznacza jako pominięte. Przed `--update` lub `--prune` zawsze
 **Uwaga:** `--update` nadpisuje ręczne zmiany w polach pochodzących z blueprintu (zapytanie, jednostka, próg
 reguły...). Kolor, ukrycie serii, położenie i rozmiar panelu oraz ręczne progi zwykłych paneli zostają.
 
+### Zmiana folderu
+
+Folder dashboardów i ich reguł alertów ustawia `folderUid` w blueprincie (albo domyślnie `GRAFANA_FOLDER_UID`).
+Folder musi już istnieć w Grafanie: jego UID jest w adresie, np. `/dashboards/f/mainframe-backup/...`.
+
+```json
+"folderUid": "mainframe-backup"
+```
+
+Po zmianie istniejące dashboardy są **przenoszone**, nie tworzone od nowa:
+
+```bash
+ga provision plan mf_bkp_hsm            # → przeniesienie dashboardu do innego folderu  [pominięte: wymaga --update]
+ga provision apply mf_bkp_hsm --update  # przeniesienie dashboardów i ich reguł alertów
+```
+
+- UID dashboardu się nie zmienia: linki, zakładki i odnośniki w alertach działają dalej.
+- Reguły alertów przechodzą do nowego folderu razem z dashboardem. Grupa reguł w nowym folderze dostaje
+  `alert.evaluationInterval`.
+- Bez `--update` nic nie jest przenoszone (zwykłe `apply` w cronie nie przesuwa dashboardów). Nie powstają też
+  duplikaty w nowym folderze.
+- Przeniesiony dashboard dostaje tag `blueprint:<nazwa>`, po którym kolejne `plan`, `apply` i `remove` znajdują
+  go w nowym folderze. Nie usuwaj tego tagu.
+- Gdy w innych folderach jest kilka pasujących dashboardów (ten sam tytuł), żaden nie jest przenoszony,
+  a w logu pojawia się ostrzeżenie.
+
 ## Nieaktywne serie
 
 InfluxDB nie usuwa kluczy serii, które przestały dostawać dane, więc wycofane LPAR-y czy storage groupy wciąż
@@ -471,3 +602,7 @@ widać w schemacie. Aplikacja sprawdza **faktyczne dane** z ostatnich `SERIES_IN
 
 Między ustaniem danych a pauzą (do 7 dni) Grafana może wysyłać alerty „brak danych”. Jest to celowe: przerwa
 w danych może oznaczać awarię zbierania metryk.
+
+**`inactiveAfterHours: 0`** wyłącza sprawdzanie aktywności dla schematu: każda seria z `SHOW SERIES` jest aktywna
+(bez pauzy reguł i usuwania z `--prune`). Dla danych zapisywanych rzadko i nieregularnie, gdzie żaden próg nie pasuje;
+wycofaną serię trzeba wtedy wykluczyć filtrem (`filters`) albo usunąć z bazy.

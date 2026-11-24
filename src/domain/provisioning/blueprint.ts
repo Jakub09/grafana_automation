@@ -25,6 +25,11 @@ export interface BlueprintAlert extends AlertPolicy {
     showOnChart?: boolean;
     /** Jednostka wartości alertu (np. "percent"), gdy inna niż panelu - wartość w mailu */
     unit?: string;
+    /**
+     * Blueprint z dashboardTemplate: tytuł panelu szablonu (może zawierać {dashboard}), z którym reguła jest powiązana
+     * (__dashboardUid__ / __panelId__ - wykres tego panelu w mailu). Reguła jest jedna na dashboard (wartość dashboardTag).
+     */
+    panelTitle?: string;
 }
 
 /** Filtr wartości tagu; wzorce z "*", np. "TEST*" */
@@ -83,6 +88,23 @@ export interface ExtraQuery {
     hidden?: boolean;
 }
 
+/**
+ * Stały panel (blueprint "panels"): taki sam na każdym dashboardzie, z własnymi zapytaniami - zamiast panelu
+ * na każdą wartość panelTag. Np. dashboard monitoringu serwera: pamięć, GC, zapisy, zapytania...
+ */
+export interface StaticPanel {
+    /** Tytuł - wzorce {dashboard} {measurement}; panele są dopasowywane po tytule (--update, --prune, remove) */
+    title: string;
+    unit?: string;
+    axisLabel?: string;
+    min?: number;
+    max?: number;
+    /** Linie progów (jak w summaryPanel) */
+    thresholds?: { value: number; color: string }[];
+    /** Zapytania jak w panelQueries (refId, query / expression / threshold, unit, hidden...) */
+    queries: ExtraQuery[];
+}
+
 export interface BlueprintProps {
     name: string;
     description?: string;
@@ -100,6 +122,15 @@ export interface BlueprintProps {
     extraQueries?: ExtraQuery[];
     /** Własna lista zapytań panelu zamiast generowanych serii (z refId; także wyrażenia math) */
     panelQueries?: ExtraQuery[];
+    /** Stałe panele na każdym dashboardzie zamiast panelu na wartość panelTag */
+    panels?: StaticPanel[];
+    /**
+     * Szablon dashboardu (JSON Grafany, dowolne panele i zmienne) - dashboard na każdą wartość dashboardTag
+     * zamiast paneli generowanych z serii. Znaczniki w tekstach: {dashboard}, {dashboard:lower}, {dashboard:upper}
+     */
+    dashboardTemplate?: Record<string, unknown>;
+    /** Plik szablonu - do komunikatów */
+    dashboardTemplateFile?: string;
     folderUid?: string;
     // Wzorce tytułów: {measurement}, {dashboard}, {panel}, {series}
     dashboardTitle: string;
@@ -152,6 +183,20 @@ export class Blueprint {
             throw new ValidationError(`alert.field "${props.alert.field}" nie należy do pól blueprintu`);
         }
         Blueprint.checkExpressions('panelQueries', props.panelQueries ?? []);
+        if (props.dashboardTemplate) Blueprint.checkTemplate(props);
+        if (props.panels) {
+            if (props.panels.length === 0) throw new ValidationError('panels: lista stałych paneli jest pusta');
+            if (props.panelQueries || props.extraQueries || props.summaryPanel || props.alert) {
+                throw new ValidationError('panels (stałe panele) nie łączą się z panelQueries, extraQueries, summaryPanel ani alert');
+            }
+            const titles = new Set<string>();
+            for (const p of props.panels) {
+                if (titles.has(p.title)) throw new ValidationError(`panels: zduplikowany tytuł panelu "${p.title}"`);
+                titles.add(p.title);
+                if (p.queries.length === 0) throw new ValidationError(`panels: panel "${p.title}" nie ma zapytań`);
+                Blueprint.checkExpressions(`panels "${p.title}"`, p.queries);
+            }
+        }
         const alertNodes = props.alert?.queries ?? [];
         Blueprint.checkExpressions('alert.queries', alertNodes);
         if (alertNodes.length && !alertNodes.some(n => n.type !== 'math')) {
@@ -176,6 +221,89 @@ export class Blueprint {
             include: (f.include ?? []).map(globToRegExp),
             exclude: (f.exclude ?? []).map(globToRegExp),
         }]);
+    }
+
+    private static checkTemplate(props: Readonly<BlueprintProps>): void {
+        const where = `dashboardTemplate${props.dashboardTemplateFile ? ` (${props.dashboardTemplateFile})` : ''}`;
+        const t = props.dashboardTemplate!;
+        if (!props.grouping.dashboardTag) throw new ValidationError(`${where}: wymaga grouping.dashboardTag (dashboard na każdą wartość tagu)`);
+        if (typeof t.uid !== 'string' || !t.uid.includes('{dashboard')) {
+            throw new ValidationError(`${where}: "uid" musi zawierać {dashboard} (np. "mf-hsm-{dashboard:lower}") - UID dashboardów nie mogą się powtarzać`);
+        }
+        if (typeof t.title !== 'string' || !t.title.trim()) throw new ValidationError(`${where}: brak "title"`);
+        if (!Array.isArray(t.panels)) throw new ValidationError(`${where}: brak listy "panels"`);
+        const conflicting = (['panels', 'panelQueries', 'extraQueries', 'summaryPanel', 'layout'] as const).filter(k => props[k]);
+        if (conflicting.length) {
+            throw new ValidationError(`${where}: szablon dashboardu nie łączy się z ${conflicting.join(', ')} - panele i ich wygląd są w szablonie`);
+        }
+        const alert = props.alert;
+        if (alert) {
+            // panele szablonu mają własne zapytania - alert musi mieć swoje (alert.queries albo queries.alert)
+            if (!alert.queries?.length && !props.queries.alert) {
+                throw new ValidationError(`${where}: alert przy szablonie dashboardu wymaga alert.queries albo queries.alert (własnego zapytania)`);
+            }
+            if (!alert.panelTitle) throw new ValidationError(`${where}: alert przy szablonie dashboardu wymaga alert.panelTitle (panel do wykresu w mailu)`);
+            const titles = templatePanels(t.panels).map(p => p.title);
+            if (!titles.includes(alert.panelTitle)) {
+                throw new ValidationError(`${where}: alert.panelTitle "${alert.panelTitle}" nie jest tytułem żadnego panelu szablonu`);
+            }
+        }
+    }
+
+    /**
+     * Panel szablonu, z którym jest powiązana reguła alertu (alert.panelTitle), na dashboardzie danej wartości
+     * dashboardTag: id i tytuł po podstawieniu {dashboard}.
+     */
+    public templateAlertPanel(dashboard: string): { id: number; title: string } {
+        const wanted = this.props.alert?.panelTitle;
+        const raw = templatePanels(this.props.dashboardTemplate?.panels).find(p => p.title === wanted);
+        if (!raw || typeof raw.id !== 'number') {
+            throw new ValidationError(`Szablon dashboardu: panel "${wanted}" (alert.panelTitle) nie istnieje albo nie ma liczbowego "id"`);
+        }
+        const rendered = templatePanels(this.renderTemplate(dashboard).panels).find(p => p.id === raw.id)!;
+        return { id: raw.id, title: rendered.title };
+    }
+
+    /**
+     * Dashboard z szablonu dla wartości dashboardTag: znaczniki {dashboard} w tekstach, zmienne typu "datasource"
+     * ustawione na źródło danych blueprintu, tagi szablonu + blueprintu + tag właściciela, ustawienia "dashboard".
+     */
+    public renderTemplate(dashboard: string, options: { datasourceUid?: string; ownerTag?: string } = {}): Record<string, unknown> {
+        const fill = (text: string) => text.replace(/\{dashboard(?::(lower|upper))?\}/g, (_m, mode?: string) =>
+            mode === 'lower' ? dashboard.toLowerCase() : mode === 'upper' ? dashboard.toUpperCase() : dashboard);
+        const walk = (value: unknown): unknown => {
+            if (typeof value === 'string') return fill(value);
+            if (Array.isArray(value)) return value.map(walk);
+            if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v)]));
+            return value;
+        };
+        const { id: _id, version: _version, ...rest } = walk(this.props.dashboardTemplate) as Record<string, unknown>;
+        const uid = String(rest.uid);
+        if (!/^[a-zA-Z0-9_-]{1,40}$/.test(uid)) {
+            throw new ValidationError(`Szablon dashboardu: UID "${uid}" dla ${dashboard} jest niepoprawny (litery, cyfry, - i _, do 40 znaków)`);
+        }
+
+        const templating = rest.templating as { list?: Record<string, unknown>[] } | undefined;
+        const list = templating?.list?.map(v => {
+            // źródło danych wybrane z góry (bez ręcznego wyboru po imporcie); stała - bez "options" (Grafana je usuwa)
+            if (v.type === 'datasource' && options.datasourceUid) {
+                return { ...v, current: { selected: true, text: options.datasourceUid, value: options.datasourceUid } };
+            }
+            if (v.type === 'constant') {
+                const { options: _options, ...constant } = v;
+                return constant;
+            }
+            return v;
+        });
+        const { refresh, timeFrom } = this.props.dashboard ?? {};
+        const time = rest.time as Record<string, unknown> | undefined;
+        return {
+            ...rest,
+            tags: [...new Set([...(Array.isArray(rest.tags) ? rest.tags.map(String) : []), ...this.props.tags, ...(options.ownerTag ? [options.ownerTag] : [])])],
+            ...(list ? { templating: { ...templating, list } } : {}),
+            ...(refresh !== undefined ? { refresh } : {}),
+            ...(timeFrom !== undefined ? { time: { ...time, from: timeFrom, to: time?.to ?? 'now' } } : {}),
+        };
     }
 
     /** Unikalne refId i wyrażenia odwołujące się do istniejących zapytań */
@@ -232,7 +360,10 @@ export class Blueprint {
             .trim();
     }
 
+    public get dashboardTemplate(): Readonly<Record<string, unknown>> | undefined { return this.props.dashboardTemplate; }
+
     public dashboardTitleFor(dashboard: string): string {
+        if (this.props.dashboardTemplate) return String(this.renderTemplate(dashboard).title);
         return this.title(this.props.dashboardTitle, dashboard);
     }
 
@@ -318,6 +449,15 @@ export class Blueprint {
         return this.fillQueries(this.props.extraQueries ?? [], dashboard, panel);
     }
 
+    /** Stałe panele dashboardu z podstawionymi znacznikami ({dashboard}, {measurement}) albo undefined */
+    public staticPanelsFor(dashboard: string): StaticPanel[] | undefined {
+        return this.props.panels?.map(p => ({
+            ...p,
+            title: this.title(p.title, dashboard),
+            queries: this.fillQueries(p.queries, dashboard, null),
+        }));
+    }
+
     /** Własne zapytania panelu (zamiast serii) albo undefined, gdy blueprint ich nie definiuje */
     public panelQueriesFor(dashboard: string, panel: string): ExtraQuery[] | undefined {
         return this.props.panelQueries && this.fillQueries(this.props.panelQueries, dashboard, panel);
@@ -333,11 +473,12 @@ export class Blueprint {
         return nodes.map(n => ({ ...n, query: n.type === 'math' ? n.query : this.fill(n.query, vars) }));
     }
 
-    private fillQueries(queries: readonly ExtraQuery[], dashboard: string, panel: string): ExtraQuery[] {
-        const vars = this.templateVars(dashboard, panel, undefined, this.props.fields[0], this.where(dashboard, panel), '$__interval');
+    /** @param panel null - stały panel ({where} bez warunku panelu, {panel} pusty) */
+    private fillQueries(queries: readonly ExtraQuery[], dashboard: string, panel: string | null): ExtraQuery[] {
+        const vars = this.templateVars(dashboard, panel ?? '', undefined, this.props.fields[0], this.where(dashboard, panel), '$__interval');
         return queries.map(q => ({
             ...q,
-            ...(q.alias ? { alias: this.title(q.alias, dashboard, panel) } : {}),
+            ...(q.alias ? { alias: this.title(q.alias, dashboard, panel ?? undefined) } : {}),
             query: q.type ? q.query : this.fill(q.query, vars),
         }));
     }
@@ -415,4 +556,14 @@ export class Blueprint {
             interval,
         };
     }
+}
+
+/** Panele szablonu (bez wierszy), także z wierszy zwiniętych */
+export function templatePanels(list: unknown): { id?: number; title: string }[] {
+    const out: { id?: number; title: string }[] = [];
+    for (const p of Array.isArray(list) ? list as Record<string, unknown>[] : []) {
+        if (p.type !== 'row') out.push({ ...(typeof p.id === 'number' ? { id: p.id } : {}), title: String(p.title ?? '') });
+        out.push(...templatePanels(p.panels));
+    }
+    return out;
 }

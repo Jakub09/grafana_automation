@@ -50,9 +50,20 @@ export interface NewDashboard {
     timeFrom?: string;
     timeTo?: string;
     refresh?: string;
+    /** Blueprint, który generuje dashboard - tag "blueprint:<nazwa>" */
+    blueprint?: string;
 }
 
 const UID_PATTERN = /^[a-zA-Z0-9_-]{1,40}$/;
+const BLUEPRINT_TAG = 'blueprint:';
+
+/**
+ * Tag dashboardu wygenerowanego z blueprintu. Po przeniesieniu do innego folderu UID nie wynika już z folderu
+ * i tytułu - dashboard jest rozpoznawany po tym tagu (tagi zostają też po edycji dashboardu w Grafanie).
+ */
+export const blueprintTag = (name: string) => `${BLUEPRINT_TAG}${name}`;
+export const blueprintOfTags = (tags: readonly string[]): string | undefined =>
+    tags.find(t => t.startsWith(BLUEPRINT_TAG))?.slice(BLUEPRINT_TAG.length);
 
 /**
  * Agregat: dashboard wraz z panelami. Wszystkie zmiany paneli przechodzą przez dashboard,
@@ -73,7 +84,7 @@ export class Dashboard {
             uid,
             title: input.title.trim(),
             folderUid: input.folderUid,
-            tags: [...new Set(input.tags ?? [])],
+            tags: [...new Set([...input.tags ?? [], ...(input.blueprint ? [blueprintTag(input.blueprint)] : [])])],
             panels: [],
             layoutItems: [],
             timeFrom: input.timeFrom ?? 'now-7d',
@@ -103,6 +114,7 @@ export class Dashboard {
     public get timeFrom(): string { return this.props.timeFrom; }
     public get timeTo(): string { return this.props.timeTo; }
     public get refresh(): string | undefined { return this.props.refresh; }
+    public get blueprint(): string | undefined { return blueprintOfTags(this.props.tags); }
     public get version(): string | undefined { return this.props.version; }
     public get passthrough(): unknown { return this.props.passthrough; }
 
@@ -115,6 +127,13 @@ export class Dashboard {
     public setTimeSettings(settings: { timeFrom?: string; refresh?: string }): void {
         if (settings.timeFrom !== undefined) this.props.timeFrom = settings.timeFrom;
         if (settings.refresh !== undefined) this.props.refresh = settings.refresh;
+    }
+
+    /** Przeniesienie do innego folderu - UID zostaje (linki do dashboardu działają dalej) */
+    public moveTo(folderUid: string, blueprint?: string): void {
+        if (!folderUid.trim()) throw new ValidationError('Folder docelowy nie może być pusty');
+        this.props.folderUid = folderUid;
+        if (blueprint && !this.props.tags.includes(blueprintTag(blueprint))) this.props.tags = [...this.props.tags, blueprintTag(blueprint)];
     }
 
     public setTags(tags: string[]): void {

@@ -55,9 +55,9 @@
           "minLength": 1
         },
         "panelTag": {
+          "description": "Tag wyznaczający panel (wymagany, chyba że jest dashboardTemplate)",
           "type": "string",
-          "minLength": 1,
-          "description": "Tag wyznaczający panel"
+          "minLength": 1
         },
         "seriesTag": {
           "description": "Tag wyznaczający serię na panelu",
@@ -65,9 +65,6 @@
           "minLength": 1
         }
       },
-      "required": [
-        "panelTag"
-      ],
       "additionalProperties": false
     },
     "filters": {
@@ -268,6 +265,153 @@
         "additionalProperties": false
       }
     },
+    "panels": {
+      "description": "STAŁE PANELE: ta sama lista paneli na każdym dashboardzie (np. monitoring serwera: pamięć, zapisy, zapytania) zamiast panelu na każdą wartość grouping.panelTag. Nie łączy się z panelQueries, extraQueries, summaryPanel ani alert.",
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Tytuł panelu; wzorce {dashboard} {measurement}. Panele są dopasowywane po tytule"
+          },
+          "unit": {
+            "description": "Jednostka Grafany panelu (domyślnie \"unit\" blueprintu), np. \"bytes\", \"ms\", \"ops\", \"short\", \"percent\"",
+            "type": "string"
+          },
+          "axisLabel": {
+            "description": "Opis osi Y",
+            "type": "string"
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "thresholds": {
+            "description": "Linie progów na wykresie, np. [{ \"value\": 80, \"color\": \"orange\" }, { \"value\": 90, \"color\": \"red\" }]",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "number"
+                },
+                "color": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "color"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "queries": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "refId": {
+                  "description": "Identyfikator zapytania - wyrażenia odwołują się do niego ($A, $B)",
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9_]*$"
+                },
+                "alias": {
+                  "description": "Nazwa serii w legendzie; wzorce {dashboard} {panel}",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "query": {
+                  "description": "Zapytanie InfluxQL; znaczniki jak w \"queries\" ({where} = dashboard + panel + filtry), makra $timeFilter i $__interval",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "expression": {
+                  "description": "Wyrażenie Grafany (Server Side Expression \"Math\"), np. \"$A / $B\", \"($A - $B) / 1024\", \"$A / $B * 100\"",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "threshold": {
+                  "type": "object",
+                  "properties": {
+                    "input": {
+                      "type": "string",
+                      "pattern": "^[A-Z][A-Z0-9_]*$",
+                      "description": "Zapytanie wejściowe, np. \"B\""
+                    },
+                    "evaluator": {
+                      "default": "gt",
+                      "description": "gt - is above, lt - is below, within_range - is within range, outside_range - is outside range",
+                      "type": "string",
+                      "enum": [
+                        "gt",
+                        "lt",
+                        "within_range",
+                        "outside_range"
+                      ]
+                    },
+                    "value": {
+                      "description": "Próg dla gt / lt, np. 90",
+                      "type": "number"
+                    },
+                    "range": {
+                      "description": "Zakres [od, do] dla within_range / outside_range",
+                      "type": "array",
+                      "items": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "additionalItems": false,
+                      "minItems": 2,
+                      "maxItems": 2
+                    }
+                  },
+                  "required": [
+                    "input"
+                  ],
+                  "additionalProperties": false,
+                  "description": "Wyrażenie Grafany \"Threshold\": 1 gdy warunek spełniony, 0 gdy nie (dla każdego punktu), np. { \"input\": \"B\", \"evaluator\": \"gt\", \"value\": 90 }"
+                },
+                "color": {
+                  "description": "Kolor: nazwa z Grafany (red, orange...) lub #RRGGBB",
+                  "type": "string"
+                },
+                "dashed": {
+                  "default": false,
+                  "description": "Linia przerywana bez wypełnienia",
+                  "type": "boolean"
+                },
+                "unit": {
+                  "description": "Jednostka tej serii, gdy inna niż panelu (np. \"percentunit\" dla $A / $B) - rysowana na prawej osi",
+                  "type": "string"
+                },
+                "hidden": {
+                  "description": "Ukryte (Grafana: ikona oka, \"hide\"): zapytanie, wyrażenie albo próg liczone, ale nierysowane - np. składnik wyrażenia $A / $B. Zmianę w istniejących panelach (także odkrycie: false albo usunięcie klucza) wprowadza --update",
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "Zapytania panelu jak w panelQueries: InfluxQL (może czytać dowolny pomiar), wyrażenia i progi; znaczniki {dashboard} {measurement} {where} (dashboard + filtry)"
+          }
+        },
+        "required": [
+          "title",
+          "queries"
+        ],
+        "additionalProperties": false
+      }
+    },
     "extraQueries": {
       "description": "Dodatkowe zapytania w każdym panelu, po seriach - np. próg liczony z pojemności (90% TOTAL.GB) albo wyrażenie z serii panelu (\"expression\": \"$B / $A\")",
       "type": "array",
@@ -360,6 +504,11 @@
         "additionalProperties": false
       }
     },
+    "dashboardTemplate": {
+      "description": "SZABLON DASHBOARDU: plik JSON dashboardu Grafany (ścieżka względem blueprintu) - dashboard na każdą wartość grouping.dashboardTag, z dowolnymi panelami i zmiennymi. W tekstach znaczniki {dashboard}, {dashboard:lower}, {dashboard:upper}; \"uid\" musi zawierać {dashboard}. Zmienne typu datasource dostają źródło danych blueprintu. Nie łączy się z panels, panelQueries, extraQueries, summaryPanel ani layout; alert - z alert.panelTitle i własnym zapytaniem.",
+      "type": "string",
+      "minLength": 1
+    },
     "folderUid": {
       "description": "Folder Grafany (domyślnie GRAFANA_FOLDER_UID)",
       "type": "string"
@@ -396,9 +545,9 @@
       }
     },
     "inactiveAfterHours": {
-      "description": "Seria bez danych dłużej niż tyle godzin jest nieaktywna (domyślnie SERIES_INACTIVE_AFTER_HOURS)",
+      "description": "Seria bez danych dłużej niż tyle godzin jest nieaktywna (domyślnie SERIES_INACTIVE_AFTER_HOURS); 0 - bez sprawdzania aktywności (każda seria z SHOW SERIES jest aktywna, np. dane zapisywane rzadko i nieregularnie)",
       "type": "number",
-      "exclusiveMinimum": 0
+      "minimum": 0
     },
     "summaryPanel": {
       "description": "Panel na samej górze każdego dashboardu z seriami wszystkich paneli (np. procent zajętości wszystkich SG)",
@@ -542,6 +691,24 @@
           "type": "string",
           "pattern": "^(\\d+(ms|s|m|h|d|w))+$"
         },
+        "noDataState": {
+          "description": "Stan reguły przy braku danych (domyślnie NoData). OK - gdy brak danych jest normalny, np. zapytanie zwraca tylko problemy (alert na zdarzeniach, których zwykle nie ma)",
+          "type": "string",
+          "enum": [
+            "NoData",
+            "Alerting",
+            "OK"
+          ]
+        },
+        "execErrState": {
+          "description": "Stan reguły przy błędzie zapytania (domyślnie Error)",
+          "type": "string",
+          "enum": [
+            "Error",
+            "Alerting",
+            "OK"
+          ]
+        },
         "lookbackSeconds": {
           "default": 3600,
           "type": "integer",
@@ -649,6 +816,11 @@
           "description": "Węzeł, z którego liczony jest warunek (domyślnie ostatni z \"queries\")",
           "type": "string",
           "pattern": "^[A-Z][A-Z0-9_]*$"
+        },
+        "panelTitle": {
+          "description": "Tylko z dashboardTemplate (wymagane): tytuł panelu szablonu (może zawierać {dashboard}), z którym reguła jest powiązana - wykres tego panelu w mailu. Reguła jest jedna na dashboard, zapytanie z alert.queries albo queries.alert ({where} = warunek dashboardTag + filtry).",
+          "type": "string",
+          "minLength": 1
         },
         "scope": {
           "default": "panel",

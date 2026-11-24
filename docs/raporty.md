@@ -82,6 +82,7 @@ W VS Code plik `report.json` ma podpowiedzi kluczy, opisy i walidację (pole `"$
 | `description` | – | opis (`{{REPORT_DESCRIPTION}}`) |
 | `template` | `template.html` | szablon HTML, ścieżka względem katalogu raportu (np. `../wspolny/template.html`) |
 | `timeRange` | `"7d"` | domyślny zakres dat wszystkich wykresów |
+| `compare` | – | domyślne porównanie wszystkich wykresów, np. `{ "years": 3 }` ([niżej](#porównanie-z-tym-samym-okresem-w-poprzednich-latach)) |
 | `charts` | `[]` | lista wykresów (raport musi mieć wykres albo ranking) |
 | `rankings` | `[]` | rankingi serii, np. najszybciej rosnące SG ([niżej](#rankingi-najszybciej-rosnące-serie)) |
 | `forecasts` | `[]` | prognozy największej zajętości na lata naprzód ([niżej](#prognoza-największej-zajętości-na-5-lat)) |
@@ -103,7 +104,7 @@ W VS Code plik `report.json` ma podpowiedzi kluczy, opisy i walidację (pole `"$
 | `yLabel` | opis osi Y |
 | `database` | baza InfluxDB, gdy inna niż `INFLUXDB_DATABASE` |
 | `analyses` | analizy nakładane na wykres: trend, średnia krocząca, linia progu ([niżej](#analizy-trend-średnia-krocząca-próg)) |
-| `compare` | porównanie z poprzednim okresem ([niżej](#porównanie-z-poprzednim-okresem)) |
+| `compare` | porównanie z poprzednim okresem ([niżej](#porównanie-z-poprzednim-okresem)) albo z poprzednimi latami ([niżej](#porównanie-z-tym-samym-okresem-w-poprzednich-latach)); bez tego pola obowiązuje `compare` raportu, `false` je wyłącza |
 | `attention` | warunki „wymaga uwagi” ([niżej](#wymaga-uwagi-i-sekcje-warunkowe)) |
 | `width`, `height` | rozmiar wykresu w pikselach (domyślnie 1200 × 600) |
 
@@ -241,6 +242,36 @@ Te same zapytania są wykonywane drugi raz dla okresu porównawczego. Wynik:
 | `"previous"` | tej samej długości tuż przed (raport 7 dni → 7 dni wcześniej) |
 | `"1M"`, `"7d"`, `"1y"` | przesunięcie kalendarzowe; cały wrzesień z `"1M"` → cały sierpień, z `"1y"` → wrzesień rok wcześniej |
 | `{ "period": "1M", "overlay": false, "label": "sierpień" }` | pełna forma: `overlay: false` daje tylko kolumny w tabeli, bez serii na wykresie; `label` to opis w legendzie i tabeli |
+
+## Porównanie z tym samym okresem w poprzednich latach
+
+```jsonc
+{ "title": "Raport miesięczny", "timeRange": { "from": "now-1M/M", "to": "now-1M/M" },
+  "compare": { "years": 3 },          // wszystkie wykresy: wrzesień 2026 z wrześniem 2025, 2024 i 2023
+  "charts": [
+    { "id": "a", "queries": [ ... ] },
+    { "id": "b", "queries": [ ... ], "compare": { "years": 1, "label": "wrzesień {year}" } },  // własne ustawienie
+    { "id": "c", "queries": [ ... ], "compare": false }                                        // bez porównania
+  ] }
+```
+
+| Klucz | Domyślnie | Znaczenie |
+|---|---|---|
+| `years` | – (wymagany) | ile poprzednich lat (1-10) |
+| `overlay` | `true` | rysuj poprzednie lata na wykresie (linie przerywane); `false` - tylko tabela |
+| `label` | `"{year}"` | opis okresu w legendzie i tabeli, musi zawierać `{year}`; zakres na przełomie roku to np. `2025/2026` |
+
+- **Wykres:** poprzednie lata leżą na osi bieżącego okresu, dzień pod dniem (te same daty, także w latach przestępnych;
+  29 lutego bez odpowiednika jest pomijany). Przy jednej serii każdy rok ma własny kolor, przy kilku - jaśniejszy
+  odcień koloru serii (im dawniej, tym jaśniejszy).
+- **Tabela** (`{{TABLE:id}}`, także PDF): dla każdej serii wiersz bieżącego okresu i wiersz na każdy rok: ostatnia, min,
+  max, średnia, **zmiana średniej r/r** (względem roku poprzedniego) i - gdy lat jest więcej niż jeden - zmiana średniej
+  od tego roku do bieżącego okresu. Rok bez danych (np. krótsza retencja InfluxDB) to `brak danych`.
+- Porównywane są te same daty, więc w zakresach tygodniowych dni tygodnia się nie pokrywają.
+- Okres niedokończony porównuj do teraz: `{ "from": "now/M" }` to bieżący miesiąc do dziś i te same dni rok temu.
+  Z `"to": "now/M"` niepełny miesiąc byłby porównany z całym.
+- Każdy rok to dodatkowy komplet zapytań wykresu do InfluxDB.
+- Działa też dla wykresów z panelu Grafany i z blueprintu. Przykład: `dev/reports/years-dev`.
 
 ## Rankingi: najszybciej rosnące serie
 
@@ -461,7 +492,7 @@ Zakres raportu można nadpisać przy uruchomieniu (`--from/--to` w CLI, `from/to
 
 | Klucz | Domyślnie | Znaczenie |
 |---|---|---|
-| `formats` | `["html"]` | `"html"` i/lub `"pdf"`; `[]` = bez plików (np. tylko e-mail) |
+| `formats` | `["html"]` | `"html"`, `"pdf"`, `"package"` (dowolne połączenie); `[]` = bez plików (np. tylko e-mail) |
 | `directory` | `REPORTS_OUTPUT_PATH/{id}` | katalog; wzorzec `{id}` |
 | `fileName` | `{id}-{date}` | nazwa bez rozszerzenia; wzorce `{id}`, `{date}` (2026-10-14), `{datetime}` (20261014-070000) |
 | `pdf.format` | `A4` | `A4`, `A3`, `Letter` |
@@ -472,7 +503,20 @@ Zakres raportu można nadpisać przy uruchomieniu (`--from/--to` w CLI, `from/to
 - **PDF** jest rysowany bezpośrednio przez aplikację (moduł `canvas`, bez przeglądarki) w stałym układzie:
   nagłówek z tytułem i okresem, opis, a dla każdego wykresu tytuł, okres, wykres (wektorowo), notatki analiz
   i tabela statystyk. Strony mają numerację „strona X z Y”, a sekcja z wykresem nie jest dzielona między strony.
+  Tekst jest zapisany znakami z osadzoną czcionką (mały plik, można go wyszukać i skopiować).
   **Szablon HTML nie wpływa na PDF**; dotyczy pliku HTML i maila.
+- **Paczka (`package`)** służy do pracy nad wyglądem: katalog `<fileName>/` obok plików HTML/PDF zawiera
+  `index.html`, `css/` i `img/`. W `index.html` są klasy `ga-*` jak w szablonie i `<link>` do kopii plików CSS
+  (`REPORT_CSS_PATH` i arkusze dołączone w szablonie), bez stylów wpisanych w elementy. Wykresy leżą w `img/`
+  (`wykres-01.svg`…). Otwórz `index.html` w przeglądarce, zmieniaj HTML i CSS (np. w narzędziach deweloperskich)
+  i odświeżaj stronę. Gotowe zmiany przenieś do plików źródłowych: ich ścieżki są w komentarzu w `<head>`.
+  Paczka to tylko podgląd: raport i mail nadal powstają z szablonu i `report.css`. Każde uruchomienie nadpisuje
+  paczkę o tej samej nazwie, więc przed edycją skopiuj ją albo użyj `--output` do innego katalogu.
+
+  ```bash
+  ga report run weekly-storage --format package --no-email --output /tmp/wyglad
+  # -> /tmp/wyglad/weekly-storage-2026-11-03/index.html
+  ```
 - Pliki o tej samej nazwie są nadpisywane. Żeby trzymać historię, użyj `{date}` lub `{datetime}` w `fileName`.
 
 ## E-mail (`email`)
@@ -512,7 +556,7 @@ Przykłady: `reports/monthly-storage/template.html` (prosty, `{{CHARTS}}`) i `re
 
 Ten sam szablon służy do maila i pliku HTML (PDF ma własny układ, bez CSS). Żeby dobrze wyglądał w Outlooku:
 
-- układ z tabel (`<table>`) o stałej szerokości (np. 808 px), bez `flex`/`grid`,
+- układ z tabel (`<table>`) o stałej szerokości (960 px; wykres ma 910 px, tabele całą szerokość treści), bez `flex`/`grid`,
 - wygląd w plikach CSS (niżej), czcionka `Arial, Helvetica, sans-serif`.
 
 ### Style CSS
@@ -522,6 +566,25 @@ nagłówek (`.ga-header`), treść (`.ga-content`), tabele (`.ga-table`, `.ga-th
 tekstowa), ramka „Wymaga uwagi” (`.ga-attention-*`), notatki (`.ga-notes`), tytuły wykresów (`.ga-section-title`).
 Fragmenty generowane przez aplikację (wykresy, tabele, prognozy) używają tych klas, a szablony - klas strony
 (`.ga-bg`, `.ga-outer`, `.ga-container`, `.ga-header-title`…).
+
+Tabele są wyśrodkowane i zajmują całą szerokość treści. Klasy, którymi steruje się ich wyglądem:
+
+| Klasa | Co to jest |
+|---|---|
+| `.ga-table` | cała tabela (szerokość, ramka; `width: 80%` też zostaje na środku) |
+| `.ga-table-wide` | dodatkowo, gdy tabela ma co najmniej 8 kolumn (mniejsza czcionka) |
+| `.ga-th`, `.ga-td`, `.ga-text` | komórki nagłówka i treści; `.ga-text` - kolumna tekstowa |
+| `.ga-tr-alt` | co drugi wiersz |
+| `.ga-group` | pierwszy wiersz grupy: bieżący okres w porównaniu z poprzednimi latami (te tabele nie mają `.ga-tr-alt`) |
+| `.ga-sorted` | kolumna, według której ułożony jest ranking |
+| `.ga-num` | liczba lub data (bez łamania wiersza) |
+| `.ga-up`, `.ga-down` | zmiana ze znakiem `+` / `−` (wzrost / spadek) |
+| `.ga-good`, `.ga-bad`, `.ga-muted` | `tak` / `NIE` / brak wartości (`–`, `brak danych`, `nie w horyzoncie`) |
+
+**Próbki elementów:** otwórz w przeglądarce `templates/report/samples/index.html`. Jest tam każdy element raportu
+(także osobno, po jednym pliku HTML) z listą jego klas, a w `raport-caly.html` cały raport. Próbki wczytują prawdziwy
+`report.css`: zmień plik, odśwież stronę, a zmiana od razu obowiązuje w raportach. `npm run samples`
+(`tools/report-samples.ts`) odtwarza próbki tym samym kodem co raporty, bez Grafany i InfluxDB; pliki są nadpisywane.
 
 Własne style raportu: plik CSS obok szablonu dołączony w `<head>`:
 

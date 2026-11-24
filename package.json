@@ -24,6 +24,7 @@
     "cli:dev": "tsx --env-file=.env.dev cli.ts",
     "test:e2e": "sh dev/compose.sh --profile app build app && sh dev/compose.sh --profile app run --rm -e E2E=1 app node --import tsx --test \"test/e2e/*.test.ts\"",
     "schemas": "tsx tools/generate-schemas.ts",
+    "samples": "tsx tools/report-samples.ts",
     "bundle": "node tools/pack.mjs"
   },
   "keywords": [],

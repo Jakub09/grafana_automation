@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { analysisConfigSchema, queryAnalysisSchema } from '../../application/charting/analyses';
+import { MAX_COMPARISON_YEARS } from '../../domain/reporting/report-definition';
 import { validateTimeRangeSpec } from '../../domain/shared/time-range';
 import { ValidationError } from '../../shared/errors';
 
@@ -89,6 +90,26 @@ const chartQuery = z.object({
     .refine(q => !q.threshold || (q.threshold.evaluator === 'gt' || q.threshold.evaluator === 'lt'
         ? q.threshold.value !== undefined : q.threshold.range !== undefined), { message: 'threshold: gt / lt wymagają "value", zakresy - "range"' });
 
+const comparisonOptions = [
+    z.literal('previous'),
+    z.string().regex(/^\d+[smhdwMy]$/),
+    z.object({
+        period: z.union([z.literal('previous'), z.string().regex(/^\d+[smhdwMy]$/)]).default('previous'),
+        overlay: z.boolean().default(true).describe('Rysuj serie okresu porównawczego (linia przerywana)'),
+        label: z.string().optional().describe('Opis okresu w legendzie i tabeli (domyślnie "poprzedni okres")'),
+    }).strict(),
+    z.object({
+        years: z.number().int().min(1).max(MAX_COMPARISON_YEARS)
+            .describe('Ten sam okres (te same daty) w tylu poprzednich latach, np. 3'),
+        overlay: z.boolean().default(true).describe('Rysuj serie poprzednich lat (linie przerywane)'),
+        label: z.string().regex(/\{year\}/, '"label" musi zawierać {year}').default('{year}')
+            .describe('Opis okresu w legendzie i tabeli; {year} - rok, np. "wrzesień {year}"'),
+    }).strict(),
+] as const;
+const COMPARE_DESCRIPTION = 'Porównanie z poprzednim okresem: "previous" (ta sama długość tuż przed), "1M", "7d", "1y" wstecz - '
+    + 'tabela dostaje kolumny ze średnią z okresu porównawczego i zmianą - albo { "years": 3 }: ten sam okres '
+    + 'w poprzednich latach (wiersz tabeli na każdy rok).';
+
 const reportChart = z.object({
     id: z.string().regex(/^[\w.-]+$/, 'Dozwolone znaki: litery, cyfry, "_", "-", "."')
         .describe('Identyfikator używany w szablonie: {{CHART:id}}, {{TABLE:id}}, {{TITLE:id}}, {{PERIOD:id}}'),
@@ -100,16 +121,8 @@ const reportChart = z.object({
     database: z.string().optional().describe('Baza InfluxDB zapytań (domyślnie INFLUXDB_DATABASE)'),
     analyses: z.array(analysisConfigSchema).optional()
         .describe('Analizy nakładane na wykres, np. [{ "type": "trend", "forecast": "30d" }, { "type": "moving-average", "window": "24h" }]'),
-    compare: z.union([
-        z.literal('previous'),
-        z.string().regex(/^\d+[smhdwMy]$/),
-        z.object({
-            period: z.union([z.literal('previous'), z.string().regex(/^\d+[smhdwMy]$/)]).default('previous'),
-            overlay: z.boolean().default(true).describe('Rysuj serie okresu porównawczego (linia przerywana)'),
-            label: z.string().optional().describe('Opis okresu w legendzie i tabeli (domyślnie "poprzedni okres")'),
-        }).strict(),
-    ]).optional().describe('Porównanie z poprzednim okresem: "previous" (ta sama długość tuż przed), "1M", "7d", "1y" wstecz. '
-        + 'Tabela dostaje kolumny ze średnią z okresu porównawczego i zmianą.'),
+    compare: z.union([z.literal(false), ...comparisonOptions]).optional()
+        .describe(`${COMPARE_DESCRIPTION} Bez tego pola - "compare" raportu; false - bez porównania.`),
     attention: attention.optional(),
     width: z.number().int().min(300).max(4000).optional(),
     height: z.number().int().min(200).max(3000).optional(),
@@ -197,12 +210,14 @@ export const reportFileSchema = z.object({
     description: z.string().optional(),
     template: z.string().default('template.html').describe('Szablon HTML (ścieżka względem katalogu raportu)'),
     timeRange: timeRange.default('7d'),
+    compare: z.union(comparisonOptions).optional().describe(`Domyślne porównanie wszystkich wykresów raportu. ${COMPARE_DESCRIPTION}`),
     charts: z.array(reportChart).default([]),
     rankings: z.array(reportRanking).default([]).describe('Rankingi serii, np. najszybciej rosnące storage groupy'),
     forecasts: z.array(reportForecast).default([])
         .describe('Prognozy maksymalnej zajętości (trend, EVT, Monte Carlo, backtest) - {{FORECAST:id}}, {{FORECASTS}}'),
     output: z.object({
-        formats: z.array(z.enum(['html', 'pdf'])).default(['html']).describe('Formaty zapisywanych plików'),
+        formats: z.array(z.enum(['html', 'pdf', 'package'])).default(['html'])
+            .describe('Formaty zapisywanych plików: html (jeden plik), pdf, package (katalog index.html + css/ + img/ do edycji w przeglądarce)'),
         directory: z.string().optional().describe('Katalog wyników (domyślnie REPORTS_OUTPUT_PATH/{id}); wzorzec: {id}'),
         fileName: z.string().default('{id}-{date}').describe('Nazwa pliku bez rozszerzenia; wzorce: {id} {date} {datetime}'),
         pdf: z.object({
@@ -274,7 +289,7 @@ export const blueprintFileSchema = z.object({
     aggregation: z.enum(['mean', 'max', 'min', 'last', 'sum']).default('mean'),
     grouping: z.object({
         dashboardTag: z.string().min(1).optional().describe('Tag wyznaczający dashboard; bez niego - jeden wspólny dashboard'),
-        panelTag: z.string().min(1).describe('Tag wyznaczający panel'),
+        panelTag: z.string().min(1).optional().describe('Tag wyznaczający panel (wymagany, chyba że jest dashboardTemplate)'),
         seriesTag: z.string().min(1).optional().describe('Tag wyznaczający serię na panelu'),
     }).strict(),
     filters: z.record(z.string(), tagFilter).default({}).describe('Filtry wartości tagów, np. { "SYSTEM": { "exclude": ["TEST*"] } }'),
@@ -306,9 +321,28 @@ export const blueprintFileSchema = z.object({
         .min(1).optional()
         .describe('Własna lista zapytań każdego panelu ZAMIAST serii generowanych z grouping.seriesTag / pól. '
             + 'Zapytania InfluxDB ("query") i wyrażenia Grafany ("expression": "$A / $B"); znaczniki jak w "queries".'),
+    panels: z.array(z.object({
+        title: z.string().min(1).describe('Tytuł panelu; wzorce {dashboard} {measurement}. Panele są dopasowywane po tytule'),
+        unit: z.string().optional().describe('Jednostka Grafany panelu (domyślnie "unit" blueprintu), np. "bytes", "ms", "ops", "short", "percent"'),
+        axisLabel: z.string().optional().describe('Opis osi Y'),
+        min: z.number().optional(),
+        max: z.number().optional(),
+        thresholds: z.array(z.object({ value: z.number(), color: z.string() }).strict()).optional()
+            .describe('Linie progów na wykresie, np. [{ "value": 80, "color": "orange" }, { "value": 90, "color": "red" }]'),
+        queries: z.array(panelQuery(false).refine(q => q.refId, { message: 'W panels[].queries każde zapytanie musi mieć "refId"' }))
+            .min(1).describe('Zapytania panelu jak w panelQueries: InfluxQL (może czytać dowolny pomiar), wyrażenia i progi; '
+                + 'znaczniki {dashboard} {measurement} {where} (dashboard + filtry)'),
+    }).strict()).min(1).optional()
+        .describe('STAŁE PANELE: ta sama lista paneli na każdym dashboardzie (np. monitoring serwera: pamięć, zapisy, zapytania) '
+            + 'zamiast panelu na każdą wartość grouping.panelTag. Nie łączy się z panelQueries, extraQueries, summaryPanel ani alert.'),
     extraQueries: z.array(panelQuery(true)).optional()
         .describe('Dodatkowe zapytania w każdym panelu, po seriach - np. próg liczony z pojemności (90% TOTAL.GB) '
             + 'albo wyrażenie z serii panelu ("expression": "$B / $A")'),
+    dashboardTemplate: z.string().min(1).optional()
+        .describe('SZABLON DASHBOARDU: plik JSON dashboardu Grafany (ścieżka względem blueprintu) - dashboard na każdą wartość '
+            + 'grouping.dashboardTag, z dowolnymi panelami i zmiennymi. W tekstach znaczniki {dashboard}, {dashboard:lower}, '
+            + '{dashboard:upper}; "uid" musi zawierać {dashboard}. Zmienne typu datasource dostają źródło danych blueprintu. '
+            + 'Nie łączy się z panels, panelQueries, extraQueries, summaryPanel ani layout; alert - z alert.panelTitle i własnym zapytaniem.'),
     folderUid: z.string().optional().describe('Folder Grafany (domyślnie GRAFANA_FOLDER_UID)'),
     dashboardTitle: z.string().default('{dashboard} - {measurement}').describe('Wzorce: {measurement} {dashboard}'),
     panelTitle: z.string().default('{dashboard} / {panel}').describe('Wzorce: {measurement} {dashboard} {panel}'),
@@ -316,8 +350,9 @@ export const blueprintFileSchema = z.object({
     unit: z.string().optional().describe('Jednostka Grafany, np. "decgbytes", "percent"'),
     axisLabel: z.string().optional(),
     tags: z.array(z.string()).default(['auto-generated']),
-    inactiveAfterHours: z.number().positive().optional()
-        .describe('Seria bez danych dłużej niż tyle godzin jest nieaktywna (domyślnie SERIES_INACTIVE_AFTER_HOURS)'),
+    inactiveAfterHours: z.number().nonnegative().optional()
+        .describe('Seria bez danych dłużej niż tyle godzin jest nieaktywna (domyślnie SERIES_INACTIVE_AFTER_HOURS); '
+            + '0 - bez sprawdzania aktywności (każda seria z SHOW SERIES jest aktywna, np. dane zapisywane rzadko i nieregularnie)'),
     summaryPanel: z.object({
         title: z.string().default('{dashboard} - zajętość [%]').describe('Tytuł; wzorce: {measurement} {dashboard}'),
         filter: z.record(z.string(), z.string()).default({})
@@ -348,6 +383,10 @@ export const blueprintFileSchema = z.object({
             .describe('Jednostka wartości alertu w mailu, gdy inna niż panelu, np. "percent" przy alercie na USED.PER i panelu w GB. '
                 + 'Bez niej: jednostka panelu, gdy alert liczy to co panel; przy własnym zapytaniu alertu - sama liczba'),
         pendingPeriod: duration.default('5m').describe('Jak długo warunek musi trwać, zanim alert się odpali'),
+        noDataState: z.enum(['NoData', 'Alerting', 'OK']).optional()
+            .describe('Stan reguły przy braku danych (domyślnie NoData). OK - gdy brak danych jest normalny, np. zapytanie '
+                + 'zwraca tylko problemy (alert na zdarzeniach, których zwykle nie ma)'),
+        execErrState: z.enum(['Error', 'Alerting', 'OK']).optional().describe('Stan reguły przy błędzie zapytania (domyślnie Error)'),
         lookbackSeconds: z.number().int().positive().default(3600),
         interval: duration.default('5m'),
         ruleGroup: z.string().min(1)
@@ -376,6 +415,10 @@ export const blueprintFileSchema = z.object({
             .describe('Własne węzły reguły zamiast jednego zapytania: np. A (USED.GB), B (TOTAL.GB), C = "$A / $B". '
                 + 'Warunek (reducer + próg) liczony jest z węzła conditionRefId (domyślnie ostatniego).'),
         conditionRefId: refId.optional().describe('Węzeł, z którego liczony jest warunek (domyślnie ostatni z "queries")'),
+        panelTitle: z.string().min(1).optional()
+            .describe('Tylko z dashboardTemplate (wymagane): tytuł panelu szablonu (może zawierać {dashboard}), z którym '
+                + 'reguła jest powiązana - wykres tego panelu w mailu. Reguła jest jedna na dashboard, zapytanie z alert.queries '
+                + 'albo queries.alert ({where} = warunek dashboardTag + filtry).'),
         scope: z.enum(['panel', 'dashboard']).default('panel')
             .describe('panel - reguła na każdy panel; dashboard - jedna reguła wielowymiarowa na dashboard: zapytanie z '
                 + 'GROUP BY tagu panelu (np. "SGN") daje instancję alertu na każdy panel - wielokrotnie mniej reguł i zapytań. '
@@ -383,6 +426,8 @@ export const blueprintFileSchema = z.object({
     }).strict().refine(a => !a.notification || a.receiver, { message: 'alert.notification wymaga alert.receiver (contact pointu)' }).optional(),
 }).strict().refine(b => Boolean(b.field) !== Boolean(b.fields), {
     message: 'Podaj dokładnie jedno z pól: "field" albo "fields"',
+}).refine(b => Boolean(b.grouping.panelTag) || Boolean(b.dashboardTemplate), {
+    message: 'grouping.panelTag jest wymagany (bez niego tylko z dashboardTemplate)', path: ['grouping', 'panelTag'],
 });
 
 export type BlueprintFile = z.infer<typeof blueprintFileSchema>;

@@ -1,7 +1,7 @@
 import { ValidationError } from '../../shared/errors';
 import { DataPoint } from '../metrics/time-series';
 import { CLASSIC_PALETTE, resolveColor } from './palette';
-import { displayUnitsFor, UNIT_DIVIDERS, Units } from './units';
+import { displayUnitsFor, isRateUnit, UNIT_DIVIDERS, unitLabel, Units } from './units';
 
 export interface SeriesStyle {
     fill: boolean; // wypełnienie pod linią
@@ -168,7 +168,9 @@ export class Chart {
     public get rightAxisTitle(): string {
         if (this.rightUnit === 'percent' || this.rightUnit === 'percentunit') return '[%]';
         if (this.rightUnit === 'bool') return '[0/1]';
-        return this.rightUnit ? `[${this.rightUnit}]` : '';
+        const label = unitLabel(this.rightUnit);
+        if (label) return `[${label}]`;
+        return this.rightUnit && this.rightUnit !== 'short' && this.rightUnit !== 'none' ? `[${this.rightUnit}]` : '';
     }
 
     /** Jednostka wyświetlana lewej osi, dobrana do największej wartości (GB -> TB -> PB) */
@@ -186,10 +188,11 @@ export class Chart {
         return UNIT_DIVIDERS[this.displayUnits] / UNIT_DIVIDERS[this.baseUnits];
     }
 
-    /** Jednostka wartości lewej osi do opisów (TB, %), pusta dla liczb bez jednostki */
+    /** Jednostka wartości lewej osi do opisów (TB, MB/s, %, ms), pusta dla liczb bez jednostki */
     public get displayUnitLabel(): string {
-        if (this.displayUnits !== 'none') return this.displayUnits;
-        return this.unit === 'percent' || this.unit === 'percentunit' ? '%' : '';
+        if (this.displayUnits !== 'none') return `${this.displayUnits}${isRateUnit(this.unit) ? '/s' : ''}`;
+        if (this.unit === 'percent' || this.unit === 'percentunit') return '%';
+        return unitLabel(this.unit);
     }
 
     public get yAxisTitle(): string {

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <title>Prognoza - Modele trendu</title>
+  <!-- Próbka z "npm run samples" (tools/report-samples.ts) - plik jest nadpisywany. Wygląd zmieniaj w templates/report/report.css. -->
+  <link rel="stylesheet" href="../report.css">
+  <style>
+  .probka-opis { max-width: 960px; margin: 0 auto; padding: 20px 8px 0; font: 13px/1.6 Arial, Helvetica, sans-serif; color: #444; }
+  .probka-opis code { font-family: Consolas, monospace; background: #fff; border: 1px solid #ccc; padding: 0 4px; }
+  .probka-opis h1 { font-size: 18px; margin: 0 0 4px; color: #111; }
+  .probka-opis h2 { font-size: 15px; margin: 0; color: #111; }
+</style>
+</head>
+<body>
+<div class="probka-opis"><h1>Prognoza - Modele trendu</h1>Klasy: <code>.ga-good</code> <code>.ga-muted</code> <code>.ga-num</code> <code>.ga-table</code> <code>.ga-table-title</code> <code>.ga-td</code> <code>.ga-text</code> <code>.ga-th</code> <code>.ga-tr-alt</code> <code>.ga-up</code><br><a href="index.html">wszystkie próbki</a></div>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="ga-bg"><tr><td align="center" class="ga-outer">
+<table role="presentation" width="960" cellspacing="0" cellpadding="0" border="0" class="ga-container"><tr>
+
+<!-- ELEMENT: Prognoza - Modele trendu -->
+<td class="ga-content">
+<h5 class="ga-table-title">Modele trendu</h5>
+<table align="center" cellspacing="0" cellpadding="0" class="ga-table">
+  <thead>
+    <tr>
+      <th class="ga-th ga-text">Model</th>
+      <th class="ga-th">Tempo</th>
+      <th class="ga-th">MAE</th>
+      <th class="ga-th">RMSE</th>
+      <th class="ga-th">MAE backtestu</th>
+      <th class="ga-th">Wybrany</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ga-td ga-text">Regresja liniowa</td>
+      <td class="ga-td ga-num ga-up">+3,61 GB/dobę</td>
+      <td class="ga-td ga-num">276 GB</td>
+      <td class="ga-td ga-num">335 GB</td>
+      <td class="ga-td ga-num">373 GB</td>
+      <td class="ga-td"></td>
+    </tr>
+    <tr class="ga-tr-alt">
+      <td class="ga-td ga-text">Theil-Sen (odporna)</td>
+      <td class="ga-td ga-num ga-up">+3,15 GB/dobę</td>
+      <td class="ga-td ga-num">257 GB</td>
+      <td class="ga-td ga-num">438 GB</td>
+      <td class="ga-td ga-num">410 GB</td>
+      <td class="ga-td"></td>
+    </tr>
+    <tr>
+      <td class="ga-td ga-text">LOESS (okno 30%)</td>
+      <td class="ga-td ga-num ga-up">+6,2 GB/dobę</td>
+      <td class="ga-td ga-num">23,03 GB</td>
+      <td class="ga-td ga-num">39,15 GB</td>
+      <td class="ga-td ga-num">197 GB</td>
+      <td class="ga-td ga-good">tak</td>
+    </tr>
+    <tr class="ga-tr-alt">
+      <td class="ga-td ga-text">Regresja kwantylowa (P95)</td>
+      <td class="ga-td ga-num ga-up">+3,85 GB/dobę</td>
+      <td class="ga-td ga-num">556 GB</td>
+      <td class="ga-td ga-num">658 GB</td>
+      <td class="ga-td ga-muted">–</td>
+      <td class="ga-td"></td>
+    </tr>
+  </tbody>
+  </table>
+</td>
+<!-- /ELEMENT -->
+
+</tr></table>
+</td></tr></table>
+</body>
+</html>

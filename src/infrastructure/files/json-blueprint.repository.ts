@@ -65,6 +65,23 @@ export class JsonBlueprintRepository implements BlueprintRepository {
         return path.resolve(this.blueprintsDir, `${name}.json`);
     }
 
+    /** Szablon dashboardu (JSON Grafany) - błąd odczytu nie jest "brakiem blueprintu" (ENOENT) */
+    private async loadTemplate(file: string): Promise<Record<string, unknown>> {
+        let raw: string;
+        try {
+            raw = await fs.readFile(file, 'utf-8');
+        } catch (error) {
+            throw new ValidationError(`dashboardTemplate: nie można odczytać ${file}: ${(error as Error).message}`);
+        }
+        try {
+            const json: unknown = JSON.parse(raw);
+            if (!json || typeof json !== 'object' || Array.isArray(json)) throw new Error('to nie jest obiekt JSON dashboardu');
+            return json as Record<string, unknown>;
+        } catch (error) {
+            throw new ValidationError(`dashboardTemplate: niepoprawny JSON w ${file}: ${(error as Error).message}`);
+        }
+    }
+
     private async load(name: string): Promise<Blueprint> {
         const file = this.fileOf(name);
         const raw = await fs.readFile(file, 'utf-8');
@@ -74,7 +91,9 @@ export class JsonBlueprintRepository implements BlueprintRepository {
         } catch (error) {
             throw new ValidationError(`Niepoprawny JSON w ${file}: ${(error as Error).message}`);
         }
-        const { $schema: _schema, alert, field, fields, connectNulls, panelQueries, extraQueries, ...rest } = parseWithSchema(blueprintFileSchema, json, file);
+        const { $schema: _schema, alert, field, fields, connectNulls, panelQueries, extraQueries, panels, dashboardTemplate, grouping, ...rest }
+            = parseWithSchema(blueprintFileSchema, json, file);
+        const template = dashboardTemplate ? await this.loadTemplate(path.resolve(path.dirname(file), dashboardTemplate)) : undefined;
         // "expression" w pliku -> zapytanie typu math w domenie
         type FileQuery = { expression?: string; query?: string; threshold?: { input: string; evaluator: ThresholdCondition['evaluator']; value?: number; range?: [number, number] } }
             & Omit<ExtraQuery, 'query' | 'type' | 'condition'>;
@@ -88,9 +107,13 @@ export class JsonBlueprintRepository implements BlueprintRepository {
         return new Blueprint({
             ...rest,
             name,
+            // przy szablonie panel = dashboard (aktywność liczona na wartość dashboardTag)
+            grouping: { ...grouping, panelTag: grouping.panelTag ?? grouping.dashboardTag ?? '' },
+            ...(template ? { dashboardTemplate: template, dashboardTemplateFile: dashboardTemplate } : {}),
             fields: fields ?? [field!],
             ...(panelQueries ? { panelQueries: panelQueries.map(toQuery) } : {}),
             ...(extraQueries ? { extraQueries: extraQueries.map(toQuery) } : {}),
+            ...(panels ? { panels: panels.map(p => ({ ...p, queries: p.queries.map(toQuery) })) } : {}),
             connectNulls: typeof connectNulls === 'string' ? parseDurationMs(connectNulls) : connectNulls,
             alert: alert && {
                 condition: { threshold: alert.threshold, evaluator: alert.evaluator, reducer: alert.reducer },
@@ -98,6 +121,8 @@ export class JsonBlueprintRepository implements BlueprintRepository {
                 showOnChart: alert.showOnChart,
                 unit: alert.unit,
                 pendingPeriod: alert.pendingPeriod,
+                ...(alert.noDataState ? { noDataState: alert.noDataState } : {}),
+                ...(alert.execErrState ? { execErrState: alert.execErrState } : {}),
                 lookbackSeconds: alert.lookbackSeconds,
                 interval: alert.interval,
                 ruleGroup: alert.ruleGroup,
@@ -106,6 +131,7 @@ export class JsonBlueprintRepository implements BlueprintRepository {
                 ...(alert.notification ? { notification: alert.notification } : {}),
                 ...(alert.evaluationInterval ? { evaluationInterval: alert.evaluationInterval } : {}),
                 scope: alert.scope,
+                ...(alert.panelTitle ? { panelTitle: alert.panelTitle } : {}),
                 ...(alert.queries ? {
                     queries: alert.queries.map(n => (n.expression
                         ? { refId: n.refId, query: n.expression, type: 'math' as const }

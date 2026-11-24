@@ -1,6 +1,7 @@
 import { PlannedDashboard } from '../domain/provisioning/provisioning-planner';
 import { Chart } from '../domain/charting/chart';
 import { EmailMessage } from '../domain/notification/email-message';
+import { ReportFormat } from '../domain/reporting/report-definition';
 
 /** Silnik rysujący wykres do pliku */
 export interface ChartRenderer {
@@ -37,6 +38,18 @@ export interface HtmlStyler {
 export interface ReportFiles {
     html?: string;
     pdf?: string;
+    /** index.html paczki (katalog z HTML, CSS i obrazami) */
+    package?: string;
+}
+
+/** Raport do edycji w przeglądarce: HTML z klasami i linkami do plików CSS zamiast stylów inline */
+export interface ReportPackage {
+    /** HTML z szablonu bez lokalnych <link rel="stylesheet">; obrazy z src="file://..." są kopiowane do paczki */
+    html: string;
+    /** Pliki CSS w kolejności stosowania (bazowy REPORT_CSS_PATH, potem dołączone w szablonie) */
+    stylesheets: string[];
+    /** Szablon, z którego powstał HTML - do opisu w paczce */
+    templatePath: string;
 }
 
 /** Treść raportu niezależna od formatu - z niej powstaje PDF */
@@ -50,6 +63,15 @@ export interface ReportDocument {
     sections: ReportDocumentSection[];
 }
 
+export interface ReportTable {
+    headers: string[];
+    rows: string[][];
+    /** Ile pierwszych kolumn to tekst (do lewej) - domyślnie 1 */
+    textColumns?: number;
+    /** Wiersze w grupach: pierwszy wiersz grupy jest wyróżniony, kolejne mają pustą pierwszą komórkę (np. poprzednie lata) */
+    grouped?: boolean;
+}
+
 export interface ReportDocumentSection {
     /** chart - wykres (null = brak danych) z tabelą; table - sama tabela (ranking) */
     kind: 'chart' | 'table';
@@ -58,7 +80,7 @@ export interface ReportDocumentSection {
     /** null - brak danych */
     chart: Chart | null;
     notes: readonly string[];
-    table: { headers: string[]; rows: string[][] } | null;
+    table: ReportTable | null;
 }
 
 export interface ReportWriteRequest {
@@ -69,7 +91,9 @@ export interface ReportWriteRequest {
     html: string;
     /** Treść do PDF (układ PDF jest stały, niezależny od szablonu HTML) */
     document: ReportDocument;
-    formats: ('html' | 'pdf')[];
+    formats: ReportFormat[];
+    /** Wymagany przy formacie "package" */
+    package?: ReportPackage;
     pdf: { format: 'A4' | 'A3' | 'Letter'; landscape: boolean };
 }
 

@@ -5,6 +5,9 @@ import { alertRuleToDomain, alertRuleToGrafana } from '../../src/infrastructure/
 import { GrafanaDashboardResource } from '../../src/infrastructure/grafana/grafana-api.types';
 import { AlertRule } from '../../src/domain/alerting/alert-rule';
 import { Dashboard } from '../../src/domain/dashboard/dashboard';
+import { ChartService } from '../../src/application/charting/chart.service';
+import { TimeRange } from '../../src/domain/shared/time-range';
+import { QueryTemplate } from '../../src/domain/metrics/query-template';
 
 const resource: GrafanaDashboardResource = {
     apiVersion: 'dashboard.grafana.app/v1beta1',
@@ -183,6 +186,32 @@ test('Mapper dashboardu: wyrażenie Grafany (math) z nazwą serii, ukryte skład
     assert.equal((mapper.toResource(mapper.toDomain(resource)).spec.panels as { fieldConfig: { overrides: unknown[] } }[])[0].fieldConfig.overrides.length, 2);
 });
 
+test('Mapper dashboardu: alias z tagami ($tag_X) - wyrażenie z ${__field.labels.X}, styl serii po refId, round-trip', () => {
+    const mapper = new GrafanaDashboardMapper('v1beta1');
+    const dashboard = Dashboard.create({ title: 'D', folderUid: 'f' });
+    dashboard.addPanel({ title: 'P', unit: 'percent', queries: [
+        { refId: 'A', query: 'SELECT used GROUP BY "VTSCLUSTER"', alias: '$tag_VTSCLUSTER', hidden: true },
+        { refId: 'B', query: 'SELECT lim GROUP BY "VTSCLUSTER"', alias: 'Limit [[tag_VTSCLUSTER]]', color: 'red', dashed: true },
+        { refId: 'C', query: '$A * 100', type: 'math', alias: '$tag_VTSCLUSTER %' },
+    ] });
+    const resource = mapper.toResource(dashboard);
+    const panel = (resource.spec.panels as { fieldConfig: { overrides: { matcher: { id: string; options: string }; properties: { id: string; value: unknown }[] }[] } }[])[0];
+    assert.deepEqual(panel.fieldConfig.overrides.map(o => [o.matcher.id, o.matcher.options, o.properties.map(p => p.id)]), [
+        ['byFrameRefID', 'C', ['displayName']],
+        ['byFrameRefID', 'B', ['color', 'custom.lineStyle', 'custom.fillOpacity']],
+    ]);
+    assert.equal(panel.fieldConfig.overrides[0].properties[0].value, '${__field.labels.VTSCLUSTER} %');
+
+    const restored = mapper.toDomain(resource).panels[0].queries;
+    assert.deepEqual(restored.map(q => [q.refId, q.alias, q.color ?? null, q.dashed ?? false]), [
+        ['A', '$tag_VTSCLUSTER', null, false],
+        ['B', 'Limit [[tag_VTSCLUSTER]]', 'red', true],
+        ['C', '$tag_VTSCLUSTER %', null, false],
+    ]);
+    // ponowny zapis nie dubluje override'ów
+    assert.equal((mapper.toResource(mapper.toDomain(resource)).spec.panels as { fieldConfig: { overrides: unknown[] } }[])[0].fieldConfig.overrides.length, 2);
+});
+
 test('Mapper reguły alertu: własne węzły (A, B, C = $A / $B) -> reduce D -> próg E, round-trip', () => {
     const rule = AlertRule.create({
         title: 'Zajętość SG1', folderUid: 'f', ruleGroup: 'g', datasourceUid: 'ds', query: 'SELECT used',
@@ -278,4 +307,35 @@ test('Mapper reguły alertu: jednostka wartości (valueUnit) w adnotacji - zapis
     assert.equal(alertRuleToGrafana(without).annotations?.automation_value_unit, undefined);
     assert.equal(without.valueUnitFor('decgbytes'), undefined);
     assert.equal(AlertRule.restore({ ...without.toProps(), showOnChart: true }).valueUnitFor('decgbytes'), 'decgbytes');
+});
+
+test('Zmienne dashboardu (szablon): wartości bieżące do wykresu poza Grafaną - stała, źródło danych, All, kilka wartości', () => {
+    const mapper = new GrafanaDashboardMapper('v1beta1');
+    const dashboard = mapper.toDomain({
+        apiVersion: 'dashboard.grafana.app/v1beta1', kind: 'Dashboard', metadata: { name: 'mf-hsm-sys1' },
+        spec: {
+            title: 'SYS1 - HSM',
+            templating: { list: [
+                { type: 'datasource', name: 'ds', current: { text: 'influxdb-mf', value: 'influxdb-mf' } },
+                { type: 'constant', name: 'sysname', query: 'SYS1' },
+                { type: 'query', name: 'host_id', current: { text: ['All'], value: ['$__all'] } },
+                { type: 'custom', name: 'task', current: { value: ['PSM', 'AUTO.BKP'] } },
+                { type: 'query', name: 'empty', current: {} },
+            ] },
+            panels: [{
+                id: 9, type: 'timeseries', title: 'Check', datasource: { uid: '${ds}' },
+                targets: [{ refId: 'A', query: `SELECT max("level") FROM "T" WHERE "sysname" = '$sysname' AND "host_id" =~ /^$host_id$/ AND "task" =~ /^[[task]]$/ AND $timeFilter GROUP BY "$tag_x"` }],
+            }],
+        },
+    } as unknown as GrafanaDashboardResource);
+    const panel = dashboard.getPanel(9);
+    assert.deepEqual(panel.variables, { ds: 'influxdb-mf', sysname: 'SYS1', host_id: '.*', task: '(PSM|AUTO\\.BKP)' });
+    const spec = ChartService.specFromPanel(panel, TimeRange.lastHours(1));
+    assert.equal(spec.datasourceUid, 'influxdb-mf');
+    assert.equal(spec.series[0].query,
+        `SELECT max("level") FROM "T" WHERE "sysname" = 'SYS1' AND "host_id" =~ /^.*$/ AND "task" =~ /^(PSM|AUTO\\.BKP)$/ AND $timeFilter GROUP BY "$tag_x"`);
+    // ${name:format}, dłuższa nazwa przed krótszą, nieznane zmienne bez zmian
+    assert.equal(QueryTemplate.substitute('${a:raw} $ab $a $abc $b', { a: '1', ab: '2' }), '1 2 1 $abc $b');
+    // zapis dashboardu nie przenosi zmiennych do panelu Grafany
+    assert.equal(JSON.stringify(mapper.toResource(dashboard)).includes('"variables"'), false);
 });

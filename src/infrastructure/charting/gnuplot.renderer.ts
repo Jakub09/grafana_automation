@@ -38,7 +38,9 @@ export class GnuplotChartRenderer implements ChartRenderer {
             const right = s.axis === 'right';
             const value = right ? `($2*${chart.rightScale})` : `($2/${divider})`;
             const axes = right ? ' axes x1y2' : '';
-            const line = `'-' using 1:${value}${axes} with lines lw ${s.style.width} dt ${s.style.dashed ? 2 : 1} lc rgb "${s.color}" title ${q(s.label)}`;
+            // jak w rendererze canvas: przy niewielu punktach znaczniki (pojedynczy punkt bez nich jest niewidoczny)
+            const style = !s.derived && s.points.length <= 60 ? 'linespoints pt 7 ps 0.6' : 'lines';
+            const line = `'-' using 1:${value}${axes} with ${style} lw ${s.style.width} dt ${s.style.dashed ? 2 : 1} lc rgb "${s.color}" title ${q(s.label)}`;
             return s.style.fill
                 ? [`'-' using 1:${value}${axes} with filledcurves y1=0 fs transparent solid 0.25 noborder lc rgb "${s.color}" notitle`, line]
                 : [line];
