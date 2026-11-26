@@ -1,7 +1,8 @@
 import { ValidationError } from '../../shared/errors';
 import { formatFileStamp, formatIsoDay } from '../../shared/time-format';
-import { TimeRange, TimeRangeSpec, validateTimeRangeSpec } from '../shared/time-range';
+import { parseDurationMs, TimeRange, TimeRangeSpec, validateTimeRangeSpec } from '../shared/time-range';
 import { AttentionRules } from './attention';
+import { ReportEventRules } from './events';
 import { MathExpression, ThresholdCondition } from '../metrics/expression';
 import { RankingMetric } from './ranking';
 
@@ -61,7 +62,7 @@ export interface ReportYearsComparison {
     /** Ile poprzednich lat */
     years: number;
     overlay: boolean;
-    /** Opis okresu w legendzie i tabeli; {year} - rok, np. "wrzesień {year}" */
+    /** Opis okresu w legendzie i tabeli; {year} - rok, np. "wrzesień {year}", {period} - okres, np. "Q3 2025" */
     label: string;
 }
 
@@ -82,6 +83,8 @@ export interface ReportChartDefinition {
     width?: number;
     height?: number;
     compare?: ReportComparison;
+    /** Wykrywanie nagłych wzrostów i spadków (events.json) */
+    events?: ReportEventRules;
     attention?: AttentionRules;
     source: ReportChartSource;
 }
@@ -206,6 +209,20 @@ export class ReportDefinition {
         for (const chart of props.charts) {
             if (chart.source.type === 'queries') checkQueryReferences(chart.id, chart.source.queries, fail);
         }
+        for (const { id, events } of props.charts) {
+            if (!events) continue;
+            if (!events.rise && !events.fall) fail(`wykres "${id}", events - podaj "rise" lub "fall"`);
+            for (const t of [events.rise, events.fall]) {
+                if (t && t.percent === undefined && t.value === undefined && t.sigmas === undefined) {
+                    fail(`wykres "${id}", events - "rise" / "fall" wymaga "percent", "value" lub "sigmas"`);
+                }
+            }
+            try {
+                parseDurationMs(events.window);
+            } catch (error) {
+                fail(`wykres "${id}", events.window - ${(error as Error).message}`);
+            }
+        }
         for (const chart of props.charts) {
             if (!chart.compare) continue;
             if ('years' in chart.compare) {
@@ -213,7 +230,7 @@ export class ReportDefinition {
                 if (!Number.isInteger(years) || years < 1 || years > MAX_COMPARISON_YEARS) {
                     fail(`wykres "${chart.id}", compare - "years" musi być liczbą całkowitą 1-${MAX_COMPARISON_YEARS}`);
                 }
-                if (!label.includes('{year}')) fail(`wykres "${chart.id}", compare - "label" musi zawierać {year}`);
+                if (!/\{(year|period)\}/.test(label)) fail(`wykres "${chart.id}", compare - "label" musi zawierać {year} albo {period}`);
                 continue;
             }
             try {
@@ -246,18 +263,20 @@ export class ReportDefinition {
     }
 
     /** {attention} - " – wymaga uwagi: N" albo pusty tekst */
-    public subjectFor(generatedAt: Date, attentionCount = 0): string {
+    public subjectFor(generatedAt: Date, period: TimeRange, attentionCount = 0): string {
         return this.props.email.subject
             .replace(/{title}/g, this.props.title)
             .replace(/{date}/g, formatIsoDay(generatedAt))
+            .replace(/{period}/g, period.periodLabel)
             .replace(/{attention}/g, attentionCount > 0 ? ` – wymaga uwagi: ${attentionCount}` : '');
     }
 
     /** Nazwa pliku wyniku (bez rozszerzenia) */
-    public fileNameFor(generatedAt: Date): string {
+    public fileNameFor(generatedAt: Date, period: TimeRange): string {
         return this.props.output.fileName
             .replace(/{id}/g, this.props.id)
             .replace(/{date}/g, formatIsoDay(generatedAt))
+            .replace(/{period}/g, period.periodSlug)
             .replace(/{datetime}/g, formatFileStamp(generatedAt))
             .replace(/[^\w.-]+/g, '_');
     }

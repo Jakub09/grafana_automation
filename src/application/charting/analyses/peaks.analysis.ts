@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { findPeaks } from '../../../domain/forecasting/peaks';
 import { median, robustSd } from '../../../domain/forecasting/stats';
-import { parseDurationMs } from '../../../domain/shared/time-range';
+import { parseDurationMs, PERIOD_PATTERN } from '../../../domain/shared/time-range';
 import { formatDisplayDay } from '../../../shared/time-format';
 import { AnalysisResult, defineAnalysis, labelFor } from '../analysis';
 
@@ -19,7 +19,7 @@ export const peaksAnalysis = defineAnalysis({
             .describe('Minimalna istotność szczytu w jednostkach danych (np. GB); domyślnie automatycznie: minSigmas · typowa zmiana dzień do dnia'),
         minSigmas: z.number().positive().default(3)
             .describe('Automatyczny próg istotności: tyle odpornych odchyleń standardowych zmian między punktami (gdy brak "prominence")'),
-        distance: z.string().regex(/^\d+[smhdwMy]$/, 'Okres, np. "7d"').default('7d')
+        distance: z.string().regex(PERIOD_PATTERN, 'Okres, np. "7d"').default('7d')
             .describe('Minimalny odstęp między szczytami - z bliższych zostaje wyższy'),
         limit: z.number().int().min(1).max(20).default(5).describe('Najwięcej szczytów (najbardziej istotne)'),
         markers: z.boolean().default(true).describe('Pionowe znaczniki szczytów na wykresie'),

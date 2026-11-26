@@ -256,6 +256,9 @@ gacurl -X POST $GA/api/reports/weekly-storage/run -d '{}'
 gacurl -X POST $GA/api/reports/monthly-storage/run \
   -d '{"email": false, "formats": ["pdf"], "from": "2026-09-01", "to": "2026-09-30"}'
 
+# raport za kwartał
+gacurl -X POST $GA/api/reports/quarterly-storage/run -d '{"email": false, "quarter": "2026Q3"}'
+
 # pobranie PDF z ostatnich 3 dni
 gacurl "$GA/api/reports/weekly-storage/render?format=pdf&from=now-3d/d&to=now" -o raport.pdf
 ```

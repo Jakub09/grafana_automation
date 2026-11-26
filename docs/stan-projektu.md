@@ -49,6 +49,8 @@ Od 2026-11-12 blueprint może wskazać **szablon dashboardu** (`dashboardTemplat
 | Szablony + alerty (2026-11-13) | alert dla blueprintu z `dashboardTemplate` (`alert.panelTitle`, reguła na dashboard), `alert.noDataState` / `execErrState`, `inactiveAfterHours: 0`, zmienne dashboardu w wykresach maila; źródło danych `influxdb-mf` (baza `mfmetrics`) dla blueprintów MF |
 | Wygląd raportów (2026-11-24) | nowy `report.css`, tabele na całą szerokość i na środku, kolory wartości, raport 960 px, próbki elementów `templates/report/samples/` (`npm run samples`) |
 | Porównanie z latami (2026-11-24) | `compare: { "years": N }` na wykresie i raporcie: ten sam okres w poprzednich latach na wykresie i w tabeli (r/r, HTML i PDF); długie tabele wykresów w PDF dzielone między strony |
+| Nagłe wzrosty i spadki (2026-11-25) | `events` w raporcie / wykresie: wykrywanie wg progów, `reports/<id>/events.json` z wyjaśnieniami i wykluczeniami (edycja na serwerze, poza gitem i bundle), oznaczenia na wykresie, tabela wyjaśnień (HTML, mail, PDF), `ga report events`, przykład `config/report-events.example/` |
+| Raporty kwartalne (2026-11-25) | jednostka `Q` w zakresach i `compare` (kwartały kalendarzowe), `{period}` w nazwie pliku, temacie i opisach porównań, `{{PERIOD}}` w szablonie, `--quarter 2026Q3` (CLI, API), raport `reports/quarterly-storage` z wpisem w cronie |
 
 ## Kluczowe decyzje
 

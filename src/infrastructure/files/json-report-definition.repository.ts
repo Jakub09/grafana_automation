@@ -90,11 +90,13 @@ export class JsonReportDefinitionRepository implements ReportDefinitionRepositor
             timeRange: data.timeRange,
             output: data.output,
             email: data.email,
-            charts: data.charts.map(({ queries: fileQueries, panel, blueprint, dashboards, panels, includeInactive, layout, compare, ...chart }) => {
+            charts: data.charts.map(({ queries: fileQueries, panel, blueprint, dashboards, panels, includeInactive, layout, compare, events, ...chart }) => {
                 const queries = fileQueries && toReportQueries(fileQueries);
                 return {
                 ...chart,
                 compare: toComparison(compare ?? data.compare),
+                // false - wykres bez wykrywania mimo ustawienia na poziomie raportu
+                events: (events ?? data.events) || undefined,
                 source: sourceOf({ queries, panel, blueprint, dashboards, panels, includeInactive }, layout) as ReportChartSource,
             };
             }),

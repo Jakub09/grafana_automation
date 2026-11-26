@@ -38,7 +38,7 @@ export const analysisConfigSchema = (ANALYSIS_PLUGINS.length > 1
     ? z.discriminatedUnion('type', ANALYSIS_PLUGINS.map(schemaOf) as unknown as [z.ZodObject, ...z.ZodObject[]])
     : schemaOf(ANALYSIS_PLUGINS[0])) as unknown as z.ZodType<AnalysisConfig>;
 
-const globToRegExp = (pattern: string) =>
+export const globToRegExp = (pattern: string) =>
     new RegExp(`^${pattern.split('*').map(p => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
 
 /**

@@ -48,9 +48,10 @@ body { margin: 0; padding: 0; background-color: #F5F8FB; }
  * .ga-tr-alt       co drugi wiersz
  * .ga-th, .ga-td   komórki nagłówka i treści; .ga-text - kolumny tekstowe (do lewej), reszta do prawej
  * .ga-group        pierwszy wiersz grupy (bieżący rok w porównaniu z poprzednimi latami; te tabele nie mają .ga-tr-alt)
+ * .ga-events       tabela nagłych wzrostów i spadków z wyjaśnieniami; .ga-desc - kolumna wyjaśnienia
  * .ga-sorted       kolumna, według której ułożony jest ranking (z ▼)
  */
-.ga-table { width: 100%; margin: 12px auto 32px; border-collapse: collapse; border: 1px solid #D5DFEA; }
+.ga-table { width: 85%; margin: 12px auto 32px; border-collapse: collapse; border: 1px solid #D5DFEA; }
 .ga-th { padding: 12px 14px; background-color: #21416b; border-top: 3px solid #cf6e6e; color: #ffffff; text-align: right; vertical-align: bottom; font-family: Arial, Helvetica, sans-serif; font-size: 14px; line-height: 1.3; font-weight: bold; }
 .ga-td { padding: 11px 14px; border-bottom: 1px solid #EBF1F7; color: #121920; text-align: right; vertical-align: middle; font-family: Arial, Helvetica, sans-serif; font-size: 15px; line-height: 1.35; }
 .ga-tr-alt .ga-td { background-color: #F8FAFC; }
@@ -69,6 +70,11 @@ body { margin: 0; padding: 0; background-color: #F5F8FB; }
 .ga-td.ga-good { color: #2f7d4f; font-weight: bold; }
 .ga-td.ga-bad { color: #b54848; font-weight: bold; }
 .ga-td.ga-muted { color: #627084; }
+
+/* Wyjaśnienia nagłych wzrostów i spadków (numery jak na wykresie) */
+.ga-table .ga-desc { text-align: left; }
+.ga-td.ga-desc { font-size: 14px; line-height: 1.45; }
+.ga-events .ga-td { vertical-align: top; }
 
 /* Tytuły nad tabelami prognoz */
 .ga-table-title { margin: 24px 0 6px; padding-left: 10px; border-left: 4px solid #cf6e6e; font-family: Arial, Helvetica, sans-serif; font-size: 14px; color: #3b5779; }

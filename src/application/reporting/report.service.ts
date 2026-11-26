@@ -22,12 +22,14 @@ import { metrics } from '../../shared/metrics';
 import { CpuPacer, RateLimiter } from '../../shared/pacing';
 import { formatDisplayDate, formatDisplayDay } from '../../shared/time-format';
 import { ChartComparison, ChartService, ChartSpec, RenderedChart, SeriesSpec } from '../charting/chart.service';
-import { BlueprintPlans, MailSender, ReportDocument, ReportFiles, ReportWriter, TemplateRepository } from '../ports';
-import { createAnalysis } from '../charting/analyses';
+import { BlueprintPlans, MailSender, ReportDocument, ReportEventRepository, ReportFiles, ReportWriter, TemplateRepository } from '../ports';
+import { createAnalysis, globToRegExp } from '../charting/analyses';
+import { Chart } from '../../domain/charting/chart';
+import { detectEvents, EventScan, eventStatus, mergeEvents, StoredEvent, typicalStep, visibleEvents } from '../../domain/reporting/events';
 import { CachedSeries, loadHistory, SeriesHistoryCache } from './series-history';
 import { Stylesheets } from '../stylesheets';
 import {
-    attentionHtml, chartImageHtml, forecastSeriesHtml, noDataHtml, notesHtml, rankingTable, sectionHeadingHtml, statsTable, statsTableHtml, tableHtml,
+    attentionHtml, chartImageHtml, ChartEventRow, eventsTable, eventSummary, forecastSeriesHtml, noDataHtml, notesHtml, rankingTable, sectionHeadingHtml, statsTable, statsTableHtml, tableHtml,
     titledTableHtml,
 } from './report-html';
 
@@ -39,6 +41,8 @@ export interface ReportServiceOptions {
     maxConcurrent?: number;
     /** Pamięć podręczna historii prognoz */
     history?: { cache: SeriesHistoryCache; refreshDays: number; fullRefreshDays: number };
+    /** Zapis zdarzeń (nagłych wzrostów i spadków) z wyjaśnieniami; bez niego zdarzenia są tylko oznaczane */
+    events?: ReportEventRepository;
     /** Style z plików CSS (REPORT_CSS_PATH, <link> w szablonie) wpisywane w style="..." */
     stylesheets?: Stylesheets;
 }
@@ -54,12 +58,34 @@ export interface RunReportOptions {
     outputDirectory?: string;
     /** Nadpisuje zakres wszystkich wykresów, np. raport za wrzesień: { from: "2026-09-01", to: "2026-09-30" } */
     timeRange?: TimeRangeSpec;
+    /** Raport za kwartał "2026Q3"; wykresy z własnym zakresem (np. trend roczny) - jak przy uruchomieniu zaraz po kwartale */
+    quarter?: string;
+    /** Zapisz wykryte zdarzenia do events.json (domyślnie tak) */
+    saveEvents?: boolean;
+}
+
+export interface DetectEventsOptions {
+    timeRange?: TimeRangeSpec;
+    quarter?: string;
+    /** Zapisz do events.json (domyślnie tak) */
+    save?: boolean;
+}
+
+/** Zdarzenia pokazywane w raporcie; undescribed - bez wyjaśnienia i bez wykluczenia */
+export interface ReportEventsResult {
+    items: StoredEvent[];
+    added: StoredEvent[];
+    undescribed: number;
+    /** Plik ze zdarzeniami (gdy zapis się powiódł) */
+    file?: string;
+    error?: string;
 }
 
 export interface ReportRunResult {
     reportId: string;
     subject: string;
-    period: { from: string; to: string };
+    /** label - okres raportu: "Q3 2026", "09.2026", "2026" albo daty */
+    period: { from: string; to: string; label: string };
     emailed: boolean;
     recipients: string[];
     /** Powód niewysłania maila mimo włączonej wysyłki (np. email.onlyIfAttention bez pozycji) */
@@ -77,6 +103,8 @@ export interface ReportRunResult {
         }[];
     }[];
     attention: AttentionItem[];
+    /** Tylko gdy raport ma włączone wykrywanie ("events") */
+    events?: ReportEventsResult;
     files: ReportFiles;
 }
 
@@ -88,8 +116,8 @@ export interface ReportValidation {
 
 /** Porównanie z definicji raportu -> okresy wykresu (poprzednie lata od najnowszego) */
 function comparisonSpec(compare: ReportComparison, range: TimeRange): ChartComparison {
+    const label = (r: TimeRange) => compare.label.replaceAll('{year}', r.yearLabel).replaceAll('{period}', r.periodLabel);
     if ('years' in compare) {
-        const label = (r: TimeRange) => compare.label.replaceAll('{year}', r.yearLabel);
         return {
             overlay: compare.overlay,
             currentLabel: label(range),
@@ -97,7 +125,8 @@ function comparisonSpec(compare: ReportComparison, range: TimeRange): ChartCompa
                 .map((r, i) => ({ range: r, label: label(r), yearsBack: i + 1 })),
         };
     }
-    return { overlay: compare.overlay, periods: [{ range: range.shiftedBack(compare.period), label: compare.label }] };
+    const previous = range.shiftedBack(compare.period);
+    return { overlay: compare.overlay, periods: [{ range: previous, label: label(previous) }] };
 }
 
 interface GeneratedChart {
@@ -105,6 +134,17 @@ interface GeneratedChart {
     title: string;
     range: TimeRange;
     rendered: RenderedChart | null; // null = brak danych
+    events?: ChartEventRow[];
+}
+
+/** Zdarzenia zbierane w trakcie raportu: plik wczytany raz na początku, zapisany raz na końcu */
+interface EventSession {
+    stored: StoredEvent[];
+    scans: EventScan[];
+    added: StoredEvent[];
+    shown: StoredEvent[];
+    /** Plik niepoprawny / nieczytelny - raport bez opisów, plik nie jest zmieniany */
+    error?: string;
 }
 
 interface GeneratedForecast {
@@ -176,7 +216,7 @@ export class ReportService {
             errors.push(...conditionalErrors(template));
             for (const placeholder of findPlaceholders(template)) {
                 const [key, arg] = placeholder.split(':');
-                if (['CHART', 'TABLE', 'NOTES'].includes(key) && arg && !definition.hasChart(arg)) {
+                if (['CHART', 'TABLE', 'NOTES', 'EVENTS'].includes(key) && arg && !definition.hasChart(arg)) {
                     errors.push(`Szablon odwołuje się do nieistniejącego wykresu: {{${placeholder}}}`);
                 } else if (key === 'FORECAST' && arg && !definition.hasForecast(arg)) {
                     errors.push(`Szablon odwołuje się do nieistniejącej prognozy: {{${placeholder}}}`);
@@ -191,6 +231,9 @@ export class ReportService {
             }
             if (definition.rankings.length > 0 && !/{{\s*RANKING(S|:)/.test(template)) {
                 errors.push('Raport ma rankingi, ale szablon nie zawiera {{RANKINGS}} ani {{RANKING:id}}');
+            }
+            if (definition.charts.some(c => c.events)) {
+                await this.options.events?.load(id).catch(error => errors.push((error as Error).message));
             }
             for (const item of [...definition.charts, ...definition.rankings]) {
                 if (item.source.type !== 'blueprint') continue;
@@ -263,11 +306,10 @@ export class ReportService {
         if (sendEmail && definition.email.attachPdf) formats.add('pdf');
 
         // 1. Wykresy (brak danych dla jednego wykresu nie przerywa raportu)
-        const reportRange = TimeRange.fromSpec(options.timeRange ?? definition.props.timeRange, generatedAt);
-        const rangeOf = (spec?: ReportChartDefinition['timeRange']) =>
-            options.timeRange || !spec ? reportRange : TimeRange.fromSpec(spec, generatedAt);
+        const { reportRange, rangeOf } = this.rangesFor(definition, options, generatedAt);
         const generated: GeneratedChart[] = [];
         const attention: AttentionItem[] = [];
+        const session = await this.openEvents(definition);
         for (const chartDef of definition.charts) {
             const range = rangeOf(chartDef.timeRange);
             const specs = await this.specsFor(chartDef, range);
@@ -278,8 +320,11 @@ export class ReportService {
             for (const spec of specs) {
                 await pacer.pace();
                 try {
-                    const rendered = await this.charts.render(spec, `report-${definition.id}-${chartDef.id}`);
-                    generated.push({ definition: chartDef, title: spec.title, range, rendered });
+                    let events: ChartEventRow[] | undefined;
+                    const rendered = await this.charts.render(spec, `report-${definition.id}-${chartDef.id}`, chart => {
+                        if (session && chartDef.events) events = this.markEvents(session, chartDef, spec, chart);
+                    });
+                    generated.push({ definition: chartDef, title: spec.title, range, rendered, events });
                     if (hasAttentionRules(chartDef.attention)) {
                         for (const series of rendered.chart.sourceSeries) {
                             attention.push(...evaluateAttention(chartDef.attention, series, this.attentionContext(spec.title, range, spec.grafanaUnit)));
@@ -292,6 +337,8 @@ export class ReportService {
                 }
             }
         }
+
+        const events = session && await this.closeEvents(definition, session, options.saveEvents ?? true);
 
         // 2. Rankingi (np. najszybciej rosnące serie)
         const rankings: GeneratedRanking[] = [];
@@ -335,8 +382,9 @@ export class ReportService {
         const styled = await this.options.stylesheets?.prepareOrPlain(definition.props.templatePath, raw,
             error => logger.error(`Raport ${definition.id}: style CSS - raport bez stylów: ${error.message}`, error));
         const template = styled?.template ?? raw;
+        const placeholders = new Set(findPlaceholders(template));
         const htmlFor = (imageSrc: (g: GeneratedChart) => string, forecastSrc: (filePath: string) => string, inlineStyles = true) => {
-            const html = renderTemplate(template, this.templateValues(definition, generated, rankings, forecasts, attention, reportRange, generatedAt, imageSrc, forecastSrc));
+            const html = renderTemplate(template, this.templateValues(definition, generated, rankings, forecasts, attention, reportRange, generatedAt, imageSrc, forecastSrc, placeholders));
             return styled && inlineStyles ? styled.style(html) : html;
         };
         const fileSrc = (g: GeneratedChart) => pathToFileURL(g.rendered!.filePath).href;
@@ -349,7 +397,7 @@ export class ReportService {
                 .replace(/{id}/g, definition.id);
             files = await this.writer.write({
                 directory: path.resolve(directory),
-                fileName: definition.fileNameFor(generatedAt),
+                fileName: definition.fileNameFor(generatedAt, reportRange),
                 title: definition.title,
                 html: htmlFor(fileSrc, forecastFileSrc),
                 // paczka do edycji: klasy i osobne pliki CSS zamiast stylów inline
@@ -367,7 +415,7 @@ export class ReportService {
         }
 
         // 5. E-mail (z email.onlyIfAttention - tylko gdy coś wymaga uwagi)
-        const subject = definition.subjectFor(generatedAt, attention.length);
+        const subject = definition.subjectFor(generatedAt, reportRange, attention.length);
         let emailSkipped: string | undefined;
         if (sendEmail && definition.email.onlyIfAttention && attention.length === 0) {
             emailSkipped = 'brak pozycji "wymaga uwagi" (email.onlyIfAttention)';
@@ -400,7 +448,7 @@ export class ReportService {
         return {
             reportId: definition.id,
             subject,
-            period: { from: reportRange.from.toISOString(), to: reportRange.to.toISOString() },
+            period: { from: reportRange.from.toISOString(), to: reportRange.to.toISOString(), label: reportRange.periodLabel },
             emailed,
             recipients: emailed ? recipients : [],
             ...(emailSkipped ? { emailSkipped } : {}),
@@ -435,8 +483,105 @@ export class ReportService {
                 } : { label: i.label, error: i.error })),
             })),
             attention,
+            ...(events ? { events } : {}),
             files,
         };
+    }
+
+    /** Wykrycie nagłych wzrostów i spadków bez generowania raportu - np. żeby dopisać wyjaśnienia przed wysyłką */
+    public async detectEvents(id: string, options: DetectEventsOptions = {}): Promise<ReportEventsResult> {
+        const definition = await this.get(id);
+        const session = await this.openEvents(definition);
+        if (!session) throw new ValidationError(`Raport ${id} nie ma włączonego wykrywania zdarzeń - dodaj "events" w report.json`);
+        const { rangeOf } = this.rangesFor(definition, options, new Date());
+        for (const chartDef of definition.charts) {
+            if (!chartDef.events) continue;
+            const range = rangeOf(chartDef.timeRange);
+            for (const spec of await this.specsFor(chartDef, range)) {
+                // bez zapytań o okresy porównawcze - zdarzenia dotyczą tylko bieżącego
+                this.markEvents(session, chartDef, spec, await this.charts.build({ ...spec, comparison: undefined }));
+            }
+        }
+        return this.closeEvents(definition, session, options.save ?? true);
+    }
+
+    /**
+     * Zakres raportu i zakresy wykresów / rankingów. timeRange (--from/--to) nadpisuje wszystkie, quarter - tylko zakres
+     * raportu: elementy z własnym zakresem liczą go względem końca kwartału.
+     */
+    private rangesFor(definition: ReportDefinition, options: { timeRange?: TimeRangeSpec; quarter?: string }, now: Date) {
+        if (options.timeRange && options.quarter) throw new ValidationError('Podaj kwartał albo zakres od-do, nie oba');
+        const quarter = options.quarter ? TimeRange.quarter(options.quarter, now) : null;
+        const reportRange = quarter?.range ?? TimeRange.fromSpec(options.timeRange ?? definition.props.timeRange, now);
+        const rangeOf = (spec?: TimeRangeSpec) => (options.timeRange || !spec ? reportRange : TimeRange.fromSpec(spec, quarter?.asOf ?? now));
+        return { reportRange, rangeOf };
+    }
+
+    /** null - żaden wykres nie ma włączonego wykrywania */
+    private async openEvents(definition: ReportDefinition): Promise<EventSession | null> {
+        if (!definition.charts.some(c => c.events)) return null;
+        const session: EventSession = { stored: [], scans: [], added: [], shown: [] };
+        try {
+            session.stored = await this.options.events?.load(definition.id) ?? [];
+        } catch (error) {
+            session.error = (error as Error).message;
+            logger.error(`Raport ${definition.id}: zdarzenia bez opisów, plik nie będzie zmieniany - ${session.error}`, error);
+        }
+        return session;
+    }
+
+    /** Wykrywa zdarzenia na wykresie, łączy z zapisanymi i nanosi oznaczenia */
+    private markEvents(session: EventSession, chartDef: ReportChartDefinition, spec: ChartSpec, chart: Chart): ChartEventRow[] {
+        const rules = chartDef.events!;
+        const patterns = rules.series?.map(globToRegExp);
+        const sources = chart.sourceSeries.filter(s => s.points.length > 0);
+        const unitOf = new Map(sources.map(s => [s.label, s.axis === 'right' ? chart.rightUnit : spec.grafanaUnit]));
+        const scan: EventScan = {
+            chart: chartDef.id,
+            ...(chartDef.source.type === 'blueprint' ? { panel: spec.title } : {}),
+            from: spec.range.from.getTime(),
+            to: spec.range.to.getTime(),
+            series: sources.map(s => ({
+                label: s.label,
+                toleranceMs: Math.max(parseDurationMs(rules.window), 2 * typicalStep(s.points)),
+                detected: !patterns || patterns.some(p => p.test(s.label))
+                    ? detectEvents(s.points, rules).map(d => ({ ...d, summary: eventSummary(d.from, d.to, unitOf.get(s.label)) })) : [],
+            })),
+        };
+        const merged = mergeEvents(session.stored, scan);
+        session.stored = merged.events;
+        session.added.push(...merged.added);
+        session.scans.push(scan);
+
+        const visible = visibleEvents(merged, scan, sources);
+        for (const e of visible) {
+            session.shown.push(e.event);
+            chart.addEvent({
+                timestamp: e.timestamp, value: e.value, direction: e.direction, number: e.number,
+                axis: sources.find(s => s.label === e.event.series)?.axis ?? 'left',
+            });
+        }
+        return visible.map(e => ({ ...e, unit: unitOf.get(e.event.series) }));
+    }
+
+    private async closeEvents(definition: ReportDefinition, session: EventSession, save: boolean): Promise<ReportEventsResult> {
+        const { added, shown } = session;
+        const result: ReportEventsResult = { items: shown, added, undescribed: shown.filter(e => eventStatus(e) === 'bez wyjaśnienia').length };
+        if (session.error) {
+            result.error = session.error;
+        } else if (save && this.options.events) {
+            try {
+                // scalenie z aktualną treścią pliku - wyjaśnienie dopisane w trakcie raportu nie ginie
+                result.file = await this.options.events.update(definition.id, current =>
+                    session.scans.reduce((events, scan) => mergeEvents(events, scan).events, current));
+            } catch (error) {
+                result.error = (error as Error).message;
+                logger.error(`Raport ${definition.id}: nie zapisano zdarzeń - ${result.error}`, error);
+            }
+        }
+        logger.info(`Raport ${definition.id}: zdarzenia ${shown.length} (nowe: ${added.length}, bez wyjaśnienia: ${result.undescribed})`,
+            { events: { report: definition.id, file: result.file, error: result.error, added } });
+        return result;
     }
 
     /**
@@ -552,7 +697,7 @@ export class ReportService {
         return {
             title: definition.title,
             description: definition.props.description ?? '',
-            period: period(range),
+            period: range.calendarLabel ? `${range.calendarLabel} (${period(range)})` : period(range),
             generatedAt: formatDisplayDate(generatedAt),
             attention: attention.map(a => `${a.series} (${a.source}): ${a.message}`),
             sections: [
@@ -563,6 +708,7 @@ export class ReportService {
                     chart: g.rendered?.chart ?? null,
                     notes: g.rendered?.notes ?? [],
                     table: g.rendered ? statsTable(g.rendered) : null,
+                    events: (g.rendered && g.events && eventsTable(g.events, g.rendered)) ?? undefined,
                 })),
                 ...rankings.map(r => ({
                     kind: 'table' as const,
@@ -727,11 +873,13 @@ export class ReportService {
         generatedAt: Date,
         imageSrc: (g: GeneratedChart) => string,
         forecastSrc: (filePath: string) => string,
+        placeholders: ReadonlySet<string>,
     ): Record<string, TemplateValue> {
         const values: Record<string, TemplateValue> = {
             REPORT_TITLE: definition.title,
             REPORT_DESCRIPTION: definition.props.description ?? '',
             GENERATED_AT: formatDisplayDate(generatedAt),
+            PERIOD: range.periodLabel,
             PERIOD_FROM: formatDisplayDate(range.from),
             PERIOD_TO: formatDisplayDate(range.to),
             ATTENTION: new RawHtml(attentionHtml(attention)),
@@ -745,17 +893,24 @@ export class ReportService {
             const items = generated.filter(g => g.definition === chartDef);
             const parts = items.map(g => {
                 const image = g.rendered ? chartImageHtml(imageSrc(g), g.title) : noDataHtml(g.title);
-                return { g, image, table: g.rendered ? statsTableHtml(g.rendered) : '', notes: g.rendered ? notesHtml(g.rendered.notes) : '' };
+                const eventTable = g.rendered && g.events ? eventsTable(g.events, g.rendered) : null;
+                return {
+                    g, image, table: g.rendered ? statsTableHtml(g.rendered) : '', notes: g.rendered ? notesHtml(g.rendered.notes) : '',
+                    events: eventTable ? titledTableHtml(eventTable) : '',
+                };
             });
-            const full = parts.map(({ g, image, notes, table }) => `${sectionHeadingHtml(g.title, period(g.range))}${image}${notes}${table}`);
+            const full = parts.map(({ g, image, notes, table, events }) => `${sectionHeadingHtml(g.title, period(g.range))}${image}${notes}${table}${events}`);
             const id = chartDef.id;
             if (chartDef.source.type === 'blueprint') {
                 values[`CHART:${id}`] = new RawHtml(full.join('\n'));
                 values[`TABLE:${id}`] = '';
                 values[`NOTES:${id}`] = '';
+                values[`EVENTS:${id}`] = '';
             } else {
                 values[`CHART:${id}`] = new RawHtml(parts[0].image);
-                values[`TABLE:${id}`] = new RawHtml(parts[0].table);
+                // szablon bez {{EVENTS:id}} - zdarzenia od razu pod tabelą
+                values[`TABLE:${id}`] = new RawHtml(parts[0].table + (placeholders.has(`EVENTS:${id}`) ? '' : parts[0].events));
+                values[`EVENTS:${id}`] = new RawHtml(parts[0].events);
                 values[`NOTES:${id}`] = new RawHtml(parts[0].notes);
             }
             values[`TITLE:${id}`] = items.length === 1 ? items[0].title : chartDef.title ?? id;

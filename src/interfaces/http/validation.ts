@@ -173,16 +173,21 @@ export const cascadeQuerySchema = z.object({
 
 const formats = z.array(z.enum(['html', 'pdf', 'package']));
 
+const quarter = z.string().regex(/^\d{4}-?Q[1-4]$/i, 'Kwartał, np. "2026Q3"')
+    .describe('Raport za kwartał, np. 2026Q3 (zamiast from / to); wykresy z własnym zakresem - jak zaraz po kwartale');
+
 export const runReportSchema = z.object({
     email: z.boolean().optional().describe('Wysyłka e-mail (domyślnie wg definicji)'),
     recipients: z.array(z.string()).optional().describe('Odbiorcy zamiast tych z definicji'),
     formats: formats.optional().describe('Formaty plików (domyślnie wg definicji)'),
     from: z.string().optional().describe('Początek zakresu, np. now-1M/M, 2026-09-01'),
     to: z.string().optional().describe('Koniec zakresu, np. now-1M/M, 2026-09-30'),
+    quarter: quarter.optional(),
 }).strict();
 
 export const renderReportSchema = z.object({
     format: z.enum(['html', 'pdf']).default('pdf'),
     from: z.string().optional().describe('Początek zakresu, np. now-3d/d'),
     to: z.string().optional().describe('Koniec zakresu'),
+    quarter: quarter.optional(),
 });

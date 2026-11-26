@@ -54,6 +54,10 @@ curl http://localhost:3001/health          # {"status":"ok"}
 curl http://localhost:3001/health/ready    # diagnostyka jak "doctor" (503 przy błędzie krytycznym)
 ```
 
+Usługa działa z `ProtectSystem=strict`: zapisuje tylko w katalogach z `ReadWritePaths` (`logs`, `data`, `reports`, `plots`,
+`reports-output`). `reports` jest potrzebne dla `events.json` (wyjaśnienia wzrostów i spadków). **Przy aktualizacji starszej
+instalacji** skopiuj nowy plik usługi i wykonaj `systemctl daemon-reload` oraz restart. Katalogi muszą istnieć.
+
 Dokumentacja API w przeglądarce: `http://<serwer>:3001/api/docs`. Metryki Prometheus: `/metrics`.
 
 ### Cron (provisioning, raporty, sprzątanie)

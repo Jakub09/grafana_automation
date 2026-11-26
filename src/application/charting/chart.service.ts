@@ -355,9 +355,10 @@ export class ChartService {
     }
 
     /**
+     * @param prepare wywoływane na gotowym wykresie z danymi przed narysowaniem (np. oznaczenia zdarzeń)
      * @throws NoDataError gdy żadne zapytanie nie zwróciło punktów
      */
-    public async render(spec: ChartSpec, fileStem = 'chart'): Promise<RenderedChart> {
+    public async render(spec: ChartSpec, fileStem = 'chart', prepare?: (chart: Chart) => void): Promise<RenderedChart> {
         const started = process.hrtime.bigint();
         const { chart, comparison } = await this.buildWithComparison(spec);
         if (chart.isEmpty && chart.visibleSeries.length === 0) {
@@ -365,6 +366,7 @@ export class ChartService {
             metrics.inc('charts_rendered_total', { engine: this.renderer.fileExtension, result: 'no_data' });
             throw new NoDataError(`Brak danych dla wykresu "${spec.title}"`);
         }
+        prepare?.(chart);
 
         const outputDir = path.resolve(this.outputDir);
         await fs.mkdir(outputDir, { recursive: true });

@@ -22,15 +22,15 @@
       "anyOf": [
         {
           "type": "string",
-          "pattern": "^\\d+[smhdwMy]$",
-          "description": "Ostatni okres: \"24h\", \"7d\", \"1M\" (M - miesiąc, y - rok)"
+          "pattern": "^\\d+[smhdwMQy]$",
+          "description": "Ostatni okres: \"24h\", \"7d\", \"1M\", \"1Q\" (M - miesiąc, Q - kwartał, y - rok)"
         },
         {
           "type": "object",
           "properties": {
             "from": {
               "type": "string",
-              "description": "Początek: \"now-7d\", \"now-1M/M\" (początek poprzedniego miesiąca), \"now/w\", \"2026-09-01\""
+              "description": "Początek: \"now-7d\", \"now-1M/M\" (początek poprzedniego miesiąca), \"now-1Q/Q\" (kwartału), \"now/w\", \"2026-09-01\""
             },
             "to": {
               "description": "Koniec (domyślnie \"now\"): \"now\", \"now-1M/M\" (koniec poprzedniego miesiąca), \"2026-09-30\" (do końca dnia)",
@@ -46,7 +46,7 @@
       "description": "Zakres dat. Wyrażenia jak w Grafanie: now, now-7d, now-1M/M, now/d, albo daty YYYY-MM-DD[ HH:MM]."
     },
     "compare": {
-      "description": "Domyślne porównanie wszystkich wykresów raportu. Porównanie z poprzednim okresem: \"previous\" (ta sama długość tuż przed), \"1M\", \"7d\", \"1y\" wstecz - tabela dostaje kolumny ze średnią z okresu porównawczego i zmianą - albo { \"years\": 3 }: ten sam okres w poprzednich latach (wiersz tabeli na każdy rok).",
+      "description": "Domyślne porównanie wszystkich wykresów raportu. Porównanie z poprzednim okresem: \"previous\" (ta sama długość tuż przed), \"1M\", \"1Q\", \"7d\", \"1y\" wstecz - tabela dostaje kolumny ze średnią z okresu porównawczego i zmianą - albo { \"years\": 3 }: ten sam okres w poprzednich latach (wiersz tabeli na każdy rok).",
       "anyOf": [
         {
           "type": "string",
@@ -54,7 +54,7 @@
         },
         {
           "type": "string",
-          "pattern": "^\\d+[smhdwMy]$"
+          "pattern": "^\\d+[smhdwMQy]$"
         },
         {
           "type": "object",
@@ -68,7 +68,7 @@
                 },
                 {
                   "type": "string",
-                  "pattern": "^\\d+[smhdwMy]$"
+                  "pattern": "^\\d+[smhdwMQy]$"
                 }
               ]
             },
@@ -78,7 +78,7 @@
               "type": "boolean"
             },
             "label": {
-              "description": "Opis okresu w legendzie i tabeli (domyślnie \"poprzedni okres\")",
+              "description": "Opis okresu w legendzie i tabeli (domyślnie \"poprzedni okres\"); {period} - okres, np. \"Q2 2026\"",
               "type": "string"
             }
           },
@@ -100,9 +100,9 @@
             },
             "label": {
               "default": "{year}",
-              "description": "Opis okresu w legendzie i tabeli; {year} - rok, np. \"wrzesień {year}\"",
+              "description": "Opis okresu w legendzie i tabeli; {year} - rok, np. \"wrzesień {year}\", {period} - okres, np. \"Q3 2025\"",
               "type": "string",
-              "pattern": "\\{year\\}"
+              "pattern": "\\{(year|period)\\}"
             }
           },
           "required": [
@@ -111,6 +111,71 @@
           "additionalProperties": false
         }
       ]
+    },
+    "events": {
+      "description": "Domyślne dla wszystkich wykresów raportu. Wykrywanie nagłych dużych wzrostów (rise) i spadków (fall): oznaczenia na wykresie, opisy pod tabelą, zapis w events.json obok report.json (tam dopisuje się wyjaśnienia).",
+      "type": "object",
+      "properties": {
+        "rise": {
+          "description": "Jak duże nagłe wzrosty wykrywać; bez tego pola wzrosty nie są wykrywane",
+          "type": "object",
+          "properties": {
+            "percent": {
+              "description": "Zmiana o co najmniej tyle procent wartości sprzed zmiany, np. 10",
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "value": {
+              "description": "Zmiana o co najmniej tyle w jednostkach danych (np. GB dla decgbytes), np. 200",
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "sigmas": {
+              "description": "Zmiana co najmniej tyle razy większa od typowej zmiany między punktami serii (próg dopasowuje się do serii), np. 8",
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "fall": {
+          "description": "Jak duże nagłe spadki wykrywać; bez tego pola spadki nie są wykrywane",
+          "type": "object",
+          "properties": {
+            "percent": {
+              "description": "Zmiana o co najmniej tyle procent wartości sprzed zmiany, np. 10",
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "value": {
+              "description": "Zmiana o co najmniej tyle w jednostkach danych (np. GB dla decgbytes), np. 200",
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "sigmas": {
+              "description": "Zmiana co najmniej tyle razy większa od typowej zmiany między punktami serii (próg dopasowuje się do serii), np. 8",
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "window": {
+          "default": "1d",
+          "description": "Zmiana w takim czasie jest \"nagła\"; bliższe siebie skoki tej samej serii to jedno zdarzenie",
+          "type": "string",
+          "pattern": "^\\d+[smhdwMQy]$"
+        },
+        "series": {
+          "description": "Tylko te serie (etykiety lub wzorce z *, np. \"LPAR1*\"); domyślnie wszystkie",
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "charts": {
       "default": [],
@@ -140,15 +205,15 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^\\d+[smhdwMy]$",
-                "description": "Ostatni okres: \"24h\", \"7d\", \"1M\" (M - miesiąc, y - rok)"
+                "pattern": "^\\d+[smhdwMQy]$",
+                "description": "Ostatni okres: \"24h\", \"7d\", \"1M\", \"1Q\" (M - miesiąc, Q - kwartał, y - rok)"
               },
               {
                 "type": "object",
                 "properties": {
                   "from": {
                     "type": "string",
-                    "description": "Początek: \"now-7d\", \"now-1M/M\" (początek poprzedniego miesiąca), \"now/w\", \"2026-09-01\""
+                    "description": "Początek: \"now-7d\", \"now-1M/M\" (początek poprzedniego miesiąca), \"now-1Q/Q\" (kwartału), \"now/w\", \"2026-09-01\""
                   },
                   "to": {
                     "description": "Koniec (domyślnie \"now\"): \"now\", \"now-1M/M\" (koniec poprzedniego miesiąca), \"2026-09-30\" (do końca dnia)",
@@ -201,7 +266,7 @@
                     "forecast": {
                       "description": "Przedłużenie trendu w przyszłość, np. \"30d\" - oś czasu wykresu zostaje poszerzona",
                       "type": "string",
-                      "pattern": "^\\d+[smhdwMy]$"
+                      "pattern": "^\\d+[smhdwMQy]$"
                     },
                     "threshold": {
                       "description": "Próg w jednostkach danych (np. GB): notatka z datą jego osiągnięcia wg trendu",
@@ -366,7 +431,7 @@
                       "default": "1y",
                       "description": "Horyzont prognozy",
                       "type": "string",
-                      "pattern": "^\\d+[dwMy]$"
+                      "pattern": "^\\d+[dwMQy]$"
                     },
                     "quantiles": {
                       "default": [
@@ -459,7 +524,7 @@
                       "default": "7d",
                       "description": "Minimalny odstęp między szczytami - z bliższych zostaje wyższy",
                       "type": "string",
-                      "pattern": "^\\d+[smhdwMy]$"
+                      "pattern": "^\\d+[smhdwMQy]$"
                     },
                     "limit": {
                       "default": 5,
@@ -484,7 +549,7 @@
             }
           },
           "compare": {
-            "description": "Porównanie z poprzednim okresem: \"previous\" (ta sama długość tuż przed), \"1M\", \"7d\", \"1y\" wstecz - tabela dostaje kolumny ze średnią z okresu porównawczego i zmianą - albo { \"years\": 3 }: ten sam okres w poprzednich latach (wiersz tabeli na każdy rok). Bez tego pola - \"compare\" raportu; false - bez porównania.",
+            "description": "Porównanie z poprzednim okresem: \"previous\" (ta sama długość tuż przed), \"1M\", \"1Q\", \"7d\", \"1y\" wstecz - tabela dostaje kolumny ze średnią z okresu porównawczego i zmianą - albo { \"years\": 3 }: ten sam okres w poprzednich latach (wiersz tabeli na każdy rok). Bez tego pola - \"compare\" raportu; false - bez porównania.",
             "anyOf": [
               {
                 "type": "boolean",
@@ -496,7 +561,7 @@
               },
               {
                 "type": "string",
-                "pattern": "^\\d+[smhdwMy]$"
+                "pattern": "^\\d+[smhdwMQy]$"
               },
               {
                 "type": "object",
@@ -510,7 +575,7 @@
                       },
                       {
                         "type": "string",
-                        "pattern": "^\\d+[smhdwMy]$"
+                        "pattern": "^\\d+[smhdwMQy]$"
                       }
                     ]
                   },
@@ -520,7 +585,7 @@
                     "type": "boolean"
                   },
                   "label": {
-                    "description": "Opis okresu w legendzie i tabeli (domyślnie \"poprzedni okres\")",
+                    "description": "Opis okresu w legendzie i tabeli (domyślnie \"poprzedni okres\"); {period} - okres, np. \"Q2 2026\"",
                     "type": "string"
                   }
                 },
@@ -542,14 +607,87 @@
                   },
                   "label": {
                     "default": "{year}",
-                    "description": "Opis okresu w legendzie i tabeli; {year} - rok, np. \"wrzesień {year}\"",
+                    "description": "Opis okresu w legendzie i tabeli; {year} - rok, np. \"wrzesień {year}\", {period} - okres, np. \"Q3 2025\"",
                     "type": "string",
-                    "pattern": "\\{year\\}"
+                    "pattern": "\\{(year|period)\\}"
                   }
                 },
                 "required": [
                   "years"
                 ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "events": {
+            "description": "Wykrywanie nagłych dużych wzrostów (rise) i spadków (fall): oznaczenia na wykresie, opisy pod tabelą, zapis w events.json obok report.json (tam dopisuje się wyjaśnienia). Bez tego pola - \"events\" raportu; false - bez wykrywania.",
+            "anyOf": [
+              {
+                "type": "boolean",
+                "const": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "rise": {
+                    "description": "Jak duże nagłe wzrosty wykrywać; bez tego pola wzrosty nie są wykrywane",
+                    "type": "object",
+                    "properties": {
+                      "percent": {
+                        "description": "Zmiana o co najmniej tyle procent wartości sprzed zmiany, np. 10",
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "value": {
+                        "description": "Zmiana o co najmniej tyle w jednostkach danych (np. GB dla decgbytes), np. 200",
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "sigmas": {
+                        "description": "Zmiana co najmniej tyle razy większa od typowej zmiany między punktami serii (próg dopasowuje się do serii), np. 8",
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "fall": {
+                    "description": "Jak duże nagłe spadki wykrywać; bez tego pola spadki nie są wykrywane",
+                    "type": "object",
+                    "properties": {
+                      "percent": {
+                        "description": "Zmiana o co najmniej tyle procent wartości sprzed zmiany, np. 10",
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "value": {
+                        "description": "Zmiana o co najmniej tyle w jednostkach danych (np. GB dla decgbytes), np. 200",
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "sigmas": {
+                        "description": "Zmiana co najmniej tyle razy większa od typowej zmiany między punktami serii (próg dopasowuje się do serii), np. 8",
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "window": {
+                    "default": "1d",
+                    "description": "Zmiana w takim czasie jest \"nagła\"; bliższe siebie skoki tej samej serii to jedno zdarzenie",
+                    "type": "string",
+                    "pattern": "^\\d+[smhdwMQy]$"
+                  },
+                  "series": {
+                    "description": "Tylko te serie (etykiety lub wzorce z *, np. \"LPAR1*\"); domyślnie wszystkie",
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
                 "additionalProperties": false
               }
             ]
@@ -580,7 +718,7 @@
                   },
                   "within": {
                     "type": "string",
-                    "pattern": "^\\d+[smhdwMy]$",
+                    "pattern": "^\\d+[smhdwMQy]$",
                     "description": "Horyzont prognozy, np. \"30d\""
                   }
                 },
@@ -709,7 +847,7 @@
                         "forecast": {
                           "description": "Przedłużenie trendu w przyszłość, np. \"30d\" - oś czasu wykresu zostaje poszerzona",
                           "type": "string",
-                          "pattern": "^\\d+[smhdwMy]$"
+                          "pattern": "^\\d+[smhdwMQy]$"
                         },
                         "threshold": {
                           "description": "Próg w jednostkach danych (np. GB): notatka z datą jego osiągnięcia wg trendu",
@@ -898,7 +1036,7 @@
                           "default": "1y",
                           "description": "Horyzont prognozy",
                           "type": "string",
-                          "pattern": "^\\d+[dwMy]$"
+                          "pattern": "^\\d+[dwMQy]$"
                         },
                         "quantiles": {
                           "default": [
@@ -997,7 +1135,7 @@
                           "default": "7d",
                           "description": "Minimalny odstęp między szczytami - z bliższych zostaje wyższy",
                           "type": "string",
-                          "pattern": "^\\d+[smhdwMy]$"
+                          "pattern": "^\\d+[smhdwMQy]$"
                         },
                         "limit": {
                           "default": 5,
@@ -1125,15 +1263,15 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^\\d+[smhdwMy]$",
-                "description": "Ostatni okres: \"24h\", \"7d\", \"1M\" (M - miesiąc, y - rok)"
+                "pattern": "^\\d+[smhdwMQy]$",
+                "description": "Ostatni okres: \"24h\", \"7d\", \"1M\", \"1Q\" (M - miesiąc, Q - kwartał, y - rok)"
               },
               {
                 "type": "object",
                 "properties": {
                   "from": {
                     "type": "string",
-                    "description": "Początek: \"now-7d\", \"now-1M/M\" (początek poprzedniego miesiąca), \"now/w\", \"2026-09-01\""
+                    "description": "Początek: \"now-7d\", \"now-1M/M\" (początek poprzedniego miesiąca), \"now-1Q/Q\" (kwartału), \"now/w\", \"2026-09-01\""
                   },
                   "to": {
                     "description": "Koniec (domyślnie \"now\"): \"now\", \"now-1M/M\" (koniec poprzedniego miesiąca), \"2026-09-30\" (do końca dnia)",
@@ -1211,7 +1349,7 @@
                   },
                   "within": {
                     "type": "string",
-                    "pattern": "^\\d+[smhdwMy]$",
+                    "pattern": "^\\d+[smhdwMQy]$",
                     "description": "Horyzont prognozy, np. \"30d\""
                   }
                 },
@@ -1312,15 +1450,15 @@
             "anyOf": [
               {
                 "type": "string",
-                "pattern": "^\\d+[smhdwMy]$",
-                "description": "Ostatni okres: \"24h\", \"7d\", \"1M\" (M - miesiąc, y - rok)"
+                "pattern": "^\\d+[smhdwMQy]$",
+                "description": "Ostatni okres: \"24h\", \"7d\", \"1M\", \"1Q\" (M - miesiąc, Q - kwartał, y - rok)"
               },
               {
                 "type": "object",
                 "properties": {
                   "from": {
                     "type": "string",
-                    "description": "Początek: \"now-7d\", \"now-1M/M\" (początek poprzedniego miesiąca), \"now/w\", \"2026-09-01\""
+                    "description": "Początek: \"now-7d\", \"now-1M/M\" (początek poprzedniego miesiąca), \"now-1Q/Q\" (kwartału), \"now/w\", \"2026-09-01\""
                   },
                   "to": {
                     "description": "Koniec (domyślnie \"now\"): \"now\", \"now-1M/M\" (koniec poprzedniego miesiąca), \"2026-09-30\" (do końca dnia)",
@@ -1338,7 +1476,7 @@
             "default": "5y",
             "description": "Horyzont prognozy",
             "type": "string",
-            "pattern": "^\\d+[dwMy]$"
+            "pattern": "^\\d+[dwMQy]$"
           },
           "simulations": {
             "default": 2000,
@@ -1553,7 +1691,7 @@
         },
         "fileName": {
           "default": "{id}-{date}",
-          "description": "Nazwa pliku bez rozszerzenia; wzorce: {id} {date} {datetime}",
+          "description": "Nazwa pliku bez rozszerzenia; wzorce: {id} {date} {datetime} {period} (okres raportu: 2026-Q3, 2026-09, 2026)",
           "type": "string"
         },
         "pdf": {
@@ -1597,7 +1735,7 @@
         },
         "subject": {
           "default": "[RAPORT] {title} - {date}",
-          "description": "Wzorce: {title} {date} {attention} (\" – wymaga uwagi: N\" albo nic)",
+          "description": "Wzorce: {title} {date} {period} (okres raportu: Q3 2026, 09.2026, 2026) {attention} (\" – wymaga uwagi: N\" albo nic)",
           "type": "string"
         },
         "attachPdf": {

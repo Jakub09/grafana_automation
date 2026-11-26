@@ -29,6 +29,18 @@ export interface ChartMarker {
     color: string; // hex
 }
 
+/** Oznaczenie nagłej zmiany na serii: trójkąt w punkcie i pionowa linia z numerem (opis pod tabelą raportu) */
+export interface ChartEvent {
+    timestamp: number;
+    value: number; // jednostki danych
+    axis: 'left' | 'right';
+    direction: 'rise' | 'fall';
+    /** null - bez opisu pod tabelą: pusty trójkąt bez numeru i linii */
+    number: number | null;
+}
+
+export const EVENT_COLORS = { rise: '#2f6db0', fall: '#257a78', excluded: '#6B7280' };
+
 export interface ChartOptions {
     title: string;
     yLabel?: string;
@@ -66,6 +78,7 @@ export class Chart {
     private readonly _series: ChartSeries[] = [];
     private readonly _notes: string[] = [];
     private readonly _markers: ChartMarker[] = [];
+    private readonly _events: ChartEvent[] = [];
 
     constructor(options: ChartOptions) {
         if (!options.title?.trim()) {
@@ -121,6 +134,16 @@ export class Chart {
 
     public addMarker(timestamp: number, label: string, color?: string | null): void {
         this._markers.push({ timestamp, label, color: resolveColor(color) ?? '#C4162A' });
+    }
+
+    public addEvent(event: ChartEvent): void {
+        this._events.push(event);
+    }
+
+    /** Zdarzenia w zakresie osi X */
+    public get events(): readonly ChartEvent[] {
+        const range = this._xRange;
+        return range ? this._events.filter(e => e.timestamp >= range.from && e.timestamp <= range.to) : this._events;
     }
 
     /** Znaczniki w zakresie osi X */

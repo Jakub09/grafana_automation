@@ -52,6 +52,25 @@ BŁĄD weekly-storage
      - Wykres "from-grafana-panel": Dashboard abc123 nie istnieje
 ```
 
+### `report events <id>`: nagłe wzrosty i spadki
+
+Wykrywa duże zmiany na wykresach (`events` w `report.json`) bez generowania raportu i maila, zapisuje je w `events.json`
+i wypisuje listę ze stanem. Opis: [raporty.md](raporty.md#nagłe-wzrosty-i-spadki-z-wyjaśnieniami).
+
+```bash
+$ ga report events sg-report
+2026-10-02 02:00  opisane          wzrost  gb / USED.GB  9,62 TB → 10 TB (+3,9%)  - Migracja danych z LPAR3
+2026-11-03 01:00  nowe             wzrost  gb / USED.GB  9,8 TB → 10,29 TB (+5%)
+Zdarzenia: 2 (nowe: 1, bez wyjaśnienia: 1) - /opt/grafana-automation/reports/sg-report/events.json
+```
+
+| Opcja | Znaczenie |
+|---|---|
+| `--from`, `--to`, `--quarter` | zakres jak w `report run` |
+| `--dry-run` | tylko lista, bez zapisu |
+
+Kod wyjścia 1, gdy zdarzeń nie udało się zapisać.
+
 ### `report run <id>`: wygenerowanie raportu
 
 Bez opcji robi to, co jest w definicji: zapisuje pliki z `output.formats` i wysyła mail, jeśli `email.enabled`.
@@ -61,6 +80,7 @@ Bez opcji robi to, co jest w definicji: zapisuje pliki z `output.formats` i wysy
 | `--format html,pdf` | formaty plików (nadpisuje `output.formats`): `html`, `pdf`, `package`; `--format none` = bez plików. `package` to katalog `index.html` + `css/` + `img/` do otwarcia w przeglądarce i poprawiania HTML/CSS ([raporty.md](raporty.md#pliki-wynikowe-output)) |
 | `--output <katalog>` | katalog wyników (nadpisuje `output.directory`) |
 | `--from <czas>` `[--to <czas>]` | zakres **wszystkich** wykresów (nadpisuje zakresy z definicji); `--to` domyślnie `now` |
+| `--quarter 2026Q3` | raport za kwartał kalendarzowy; wykresy z własnym zakresem liczone jak przy uruchomieniu zaraz po kwartale ([raporty.md](raporty.md#raport-kwartalny)); nie łączy się z `--from` |
 | `--no-email` (albo `--dry-run`) | bez wysyłki |
 | `--email` | wyślij, nawet gdy w definicji `email.enabled: false` |
 | `--recipients a@x,b@x` | inni odbiorcy niż w definicji |
@@ -68,13 +88,13 @@ Bez opcji robi to, co jest w definicji: zapisuje pliki z `output.formats` i wysy
 | `--no-limits` | bez ograniczeń zasobów: pełne CPU i zwykły priorytet (ignoruje `REPORT_CPU_LIMIT`, `REPORT_NICE`), zapytania do InfluxDB bez kolejki i odstępów (ignoruje `INFLUXDB_MAX_CONCURRENT_QUERIES`, `INFLUXDB_QUERY_INTERVAL_MS`); najszybciej, ale najmocniej obciąża serwer i bazę |
 | `--no-cache` | bez pamięci podręcznej historii prognoz: cała historia z InfluxDB (zapisany plik nie jest zmieniany) |
 
-Format czasu jest jak w Grafanie: `now`, `now-7d`, `now-1M/M` (poprzedni miesiąc), `now/w` (początek tygodnia),
+Format czasu jest jak w Grafanie: `now`, `now-7d`, `now-1M/M` (poprzedni miesiąc), `now-1Q/Q` (poprzedni kwartał), `now/w` (początek tygodnia),
 `2026-09-01`, `"2026-09-01 08:00"`. Data bez godziny w `--to` oznacza koniec dnia. Szczegóły: [raporty.md](raporty.md#zakresy-dat).
 
 ```text
 $ ga report run weekly-storage
 Raport: weekly-storage - [RAPORT] Tygodniowy raport zajętości storage - 2026-10-14
-Okres:  07.10.2026 00:00 – 13.10.2026 23:59
+Okres:  07.10.2026–13.10.2026: 07.10.2026 00:00 – 13.10.2026 23:59
   wykres lpar1-total: OK
   wykres lpar1-sg1: OK
 HTML:   /opt/grafana-automation/reports-output/weekly-storage/weekly-storage-2026-10-14.html
@@ -89,6 +109,7 @@ ga report run weekly-storage --no-email                         # podgląd: tylk
 ga report run weekly-storage --recipients ja@firma.pl           # testowa wysyłka do siebie
 ga report run monthly-storage --from 2026-09-01 --to 2026-09-30 --output /tmp/wrzesien --no-email
 ga report run monthly-storage --from now-1M/M --to now-1M/M     # poprzedni miesiąc, jak w cronie
+ga report run quarterly-storage --quarter 2026Q2 --no-email     # kwartał archiwalny
 ga report run weekly-storage --format pdf --no-email            # tylko PDF
 ```
 

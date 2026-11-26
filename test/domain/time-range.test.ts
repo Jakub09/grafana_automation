@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTimeExpression, TimeRange } from '../../src/domain/shared/time-range';
+import { parseDurationMs, parseTimeExpression, TimeRange } from '../../src/domain/shared/time-range';
 import { ValidationError } from '../../src/shared/errors';
 
 // Środa 15.10.2026, 14:30:00 czasu lokalnego
@@ -82,4 +82,45 @@ test('Miesiące z przycięciem dnia jak w Grafanie: now-1M/M 31 marca to luty, n
     assert.equal(fmt(parseTimeExpression('now-1y', local(2028, 2, 29))), '2027-02-28');
     assert.equal(fmt(parseTimeExpression('now+1M', local(2026, 1, 31))), '2026-02-28');
     assert.equal(fmt(TimeRange.fromSpec('1M', local(2026, 5, 31)).from), '2026-04-30');
+});
+
+test('Kwartały: now-1Q/Q niezależnie od dnia uruchomienia, od początku kwartału, przesunięcie o kwartał, skrót 1Q', () => {
+    const iso = (r: { from: Date; to: Date }) => [r.from, r.to].map(d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+    const previous = { from: 'now-1Q/Q', to: 'now-1Q/Q' };
+    for (const [run, expected] of [
+        [new Date(2027, 0, 1, 6), ['2026-10-01', '2026-12-31']], [new Date(2027, 1, 1, 6), ['2026-10-01', '2026-12-31']],
+        [new Date(2027, 2, 31, 23), ['2026-10-01', '2026-12-31']], [new Date(2027, 3, 1), ['2027-01-01', '2027-03-31']],
+        [new Date(2026, 4, 31), ['2026-01-01', '2026-03-31']], [new Date(2026, 10, 30), ['2026-07-01', '2026-09-30']],
+        [new Date(2026, 11, 31), ['2026-07-01', '2026-09-30']],
+    ] as [Date, string[]][]) assert.deepEqual(iso(TimeRange.fromSpec(previous, run)), expected, String(run));
+
+    const q1 = TimeRange.fromSpec(previous, new Date(2028, 4, 10));
+    assert.equal(q1.to.getTime(), new Date(2028, 3, 1).getTime() - 1);
+    assert.deepEqual(iso(q1.shiftedBack('1Q')), ['2027-10-01', '2027-12-31']);
+    assert.deepEqual(iso(q1.yearsBack(1)), ['2027-01-01', '2027-03-31']);
+    assert.deepEqual(iso(TimeRange.fromSpec({ from: 'now/Q' }, new Date(2026, 10, 25, 12))), ['2026-10-01', '2026-11-25']);
+    assert.deepEqual(iso(TimeRange.fromSpec('1Q', new Date(2026, 10, 25, 12))), ['2026-08-25', '2026-11-25']);
+    assert.equal(parseDurationMs('2Q'), 180 * 86_400_000);
+});
+
+test('Opis okresu: kwartał, miesiąc, rok, daty; nazwa do pliku; raport za kwartał "2026Q3"', () => {
+    const spec = (from: string, to: string) => TimeRange.fromSpec({ from, to }, new Date(2026, 10, 25));
+    const labels = (from: string, to: string) => { const r = spec(from, to); return [r.calendarLabel, r.periodLabel, r.periodSlug]; };
+    assert.deepEqual(labels('2026-07-01', '2026-09-30'), ['Q3 2026', 'Q3 2026', '2026-Q3']);
+    assert.deepEqual(labels('2026-09-01', '2026-09-30'), ['09.2026', '09.2026', '2026-09']);
+    assert.deepEqual(labels('2026-01-01', '2026-12-31'), ['2026', '2026', '2026']);
+    assert.deepEqual(labels('2026-08-01', '2026-10-31'), [null, '01.08.2026–31.10.2026', '2026-08-01_2026-10-31']);
+    assert.deepEqual(labels('2026-09-05', '2026-09-05'), [null, '05.09.2026', '2026-09-05']);
+    assert.equal(TimeRange.fromSpec({ from: 'now/Q' }, new Date(2026, 10, 25, 12)).calendarLabel, null, 'niepełny kwartał - daty');
+
+    const now = new Date(2026, 10, 25, 12);
+    for (const q of ['2026Q3', '2026-Q3', '2026q3']) {
+        const { range, asOf } = TimeRange.quarter(q, now);
+        assert.deepEqual([range.periodLabel, asOf], ['Q3 2026', new Date(2026, 9, 1)]);
+    }
+    const current = TimeRange.quarter('2026Q4', now);
+    assert.deepEqual([current.range.from, current.range.to, current.asOf], [new Date(2026, 9, 1), now, now]);
+    assert.throws(() => TimeRange.quarter('2027Q1', now), /nie zaczął/);
+    assert.throws(() => TimeRange.quarter('2026Q5', now), ValidationError);
+    assert.throws(() => TimeRange.quarter('Q3 2026', now), ValidationError);
 });

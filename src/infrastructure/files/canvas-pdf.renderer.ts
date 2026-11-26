@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import type { CanvasRenderingContext2D } from 'canvas';
-import { ReportDocument, ReportTable } from '../../application/ports';
+import { ReportDocument, ReportTable, TitledTable } from '../../application/ports';
 import { ExternalServiceError } from '../../shared/errors';
 import { drawChart } from '../charting/chart-drawing';
 
@@ -147,6 +147,7 @@ export class CanvasPdfRenderer {
             });
             for (const note of section.notes) blocks.push(this.paragraph(ctx, `•  ${note}`, x + 6, width - 6, 9, COLORS.text, 4));
             if (section.table) blocks.push(...this.tables(ctx, section.table, x, width));
+            if (section.events) blocks.push(...this.describedTable(ctx, section.events, x, width));
             blocks.push({ height: 14, draw: () => undefined });
         }
         return blocks;
@@ -199,9 +200,8 @@ export class CanvasPdfRenderer {
         ];
     }
 
-    /** Akapit z zawijaniem wierszy */
-    private paragraph(ctx: CanvasRenderingContext2D, text: string, x: number, width: number, size: number, color: string, after: number): Block {
-        ctx.font = `${size}px ${FONT}`;
+    /** Wiersze tekstu o szerokości do `width` (bieżąca czcionka ctx) */
+    private wrap(ctx: CanvasRenderingContext2D, text: string, width: number): string[] {
         const lines: string[] = [];
         for (const rawLine of text.split('\n')) {
             let line = '';
@@ -216,6 +216,73 @@ export class CanvasPdfRenderer {
             }
             lines.push(line);
         }
+        return lines;
+    }
+
+    /** Tabela z kolumną opisu (descriptionColumn): opis zawijany, każdy wiersz osobnym blokiem (podział na strony) */
+    private describedTable(ctx: CanvasRenderingContext2D, table: TitledTable, x: number, width: number): Block[] {
+        const size = 8.5, pad = 6, lineHeight = size * 1.35, rowPad = 4;
+        const description = table.descriptionColumn ?? table.headers.length - 1;
+        const textColumns = table.textColumns ?? 1;
+        const natural = table.headers.map((h, col) => {
+            ctx.font = `bold ${size}px ${FONT}`;
+            return Math.max(...[h, ...table.rows.map(r => r[col] ?? '')].map(t => ctx.measureText(t).width)) + 2 * pad;
+        });
+        // opis dostaje resztę szerokości, nie mniej niż 40%
+        const others = natural.reduce((sum, w, col) => (col === description ? sum : sum + w), 0);
+        const scale = Math.min(1, (width * 0.6) / others);
+        const cols = natural.map((w, col) => (col === description ? width - others * scale : w * scale));
+
+        const row = (cells: string[], header: boolean): Block => {
+            ctx.font = `${header ? 'bold ' : ''}${size}px ${FONT}`;
+            const lines = this.wrap(ctx, cells[description] ?? '', cols[description] - 2 * pad);
+            const height = lines.length * lineHeight + 2 * rowPad;
+            return {
+                height,
+                draw: (c, y) => {
+                    if (header) {
+                        c.fillStyle = COLORS.tableHead;
+                        c.fillRect(x, y, width, height);
+                    }
+                    c.font = `${header ? 'bold ' : ''}${size}px ${FONT}`;
+                    c.fillStyle = COLORS.text;
+                    c.textBaseline = 'top';
+                    let left = x;
+                    cells.forEach((cell, col) => {
+                        const leftAligned = col < textColumns || col === description;
+                        c.textAlign = leftAligned ? 'left' : 'right';
+                        if (col === description) lines.forEach((l, i) => c.fillText(l, left + pad, y + rowPad + i * lineHeight, cols[col] - 2 * pad));
+                        else c.fillText(cell, leftAligned ? left + pad : left + cols[col] - pad, y + rowPad, cols[col] - 2 * pad);
+                        left += cols[col];
+                    });
+                    c.strokeStyle = COLORS.border;
+                    c.lineWidth = 0.5;
+                    c.beginPath();
+                    c.moveTo(x, y + height);
+                    c.lineTo(x + width, y + height);
+                    c.stroke();
+                },
+            };
+        };
+        const title = this.paragraph(ctx, table.title, x, width, 10, COLORS.text, 2);
+        const head = row(table.headers, true);
+        const [first, ...rest] = table.rows.map(r => row(r, false));
+        // tytuł i nagłówek razem z pierwszym wierszem
+        const lead: Block = {
+            height: 8 + title.height + head.height + first.height,
+            draw: (c, y) => {
+                title.draw(c, y + 8);
+                head.draw(c, y + 8 + title.height);
+                first.draw(c, y + 8 + title.height + head.height);
+            },
+        };
+        return [lead, ...rest];
+    }
+
+    /** Akapit z zawijaniem wierszy */
+    private paragraph(ctx: CanvasRenderingContext2D, text: string, x: number, width: number, size: number, color: string, after: number): Block {
+        ctx.font = `${size}px ${FONT}`;
+        const lines = this.wrap(ctx, text, width);
         const lineHeight = size * 1.35;
         return {
             height: lines.length * lineHeight + after,

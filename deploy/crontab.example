@@ -11,6 +11,9 @@ APP=/opt/grafana-automation
 # Raport miesięczny - 1. dnia miesiąca 6:00 (zakres "now-1M/M" w definicji = poprzedni miesiąc)
 0 6 1 * *   cd $APP && /usr/bin/node --env-file=.env dist/cli.js report run monthly-storage >> logs/cron.log 2>&1
 
+# Raport kwartalny - 1. dnia kwartału 6:30 (zakres "now-1Q/Q" = poprzedni kwartał, także gdy uruchomisz go później ręcznie)
+30 6 1 1,4,7,10 *  cd $APP && /usr/bin/node --env-file=.env dist/cli.js report run quarterly-storage >> logs/cron.log 2>&1
+
 # Raport alarmowy (email.onlyIfAttention: true) - codziennie 8:00, e-mail tylko gdy coś "wymaga uwagi"
 # 0 8 * * *   cd $APP && /usr/bin/node --env-file=.env dist/cli.js report run storage-alarm >> logs/cron.log 2>&1
 

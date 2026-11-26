@@ -1,11 +1,12 @@
 import { escapeHtml } from '../../domain/notification/html-template';
 import { AttentionItem } from '../../domain/reporting/attention';
 import { RankingMetric, RankingRow } from '../../domain/reporting/ranking';
-import { formatDisplayDay } from '../../shared/time-format';
+import { formatDisplayDate, formatDisplayDay } from '../../shared/time-format';
 import { formatValue } from '../../domain/charting/units';
 import { SeriesStats } from '../../domain/metrics/time-series';
 import { ComparedPeriod, RenderedChart } from '../charting/chart.service';
-import { ReportTable } from '../ports';
+import { typicalStep, VisibleEvent } from '../../domain/reporting/events';
+import { ReportTable, TitledTable } from '../ports';
 
 const fmt = (value: number) => {
     const abs = Math.abs(value);
@@ -141,14 +142,23 @@ function valueClasses(value: string): string[] {
  */
 export function tableHtml(table: ReportTable, textColumns = table.textColumns ?? 1): string {
     const sorted = table.headers.findIndex(h => h.endsWith('▼'));
-    const cls = (base: string, i: number, extra: string[] = []) =>
-        [base, ...(i < textColumns ? ['ga-text'] : extra), ...(i === sorted ? ['ga-sorted'] : [])].join(' ');
+    const description = table.descriptionColumn;
+    const columnClasses = (i: number, value?: string) => {
+        const extra = value === undefined ? [] : valueClasses(value);
+        if (i === description) return ['ga-desc', ...extra.filter(c => c === 'ga-muted')];
+        if (i >= textColumns) return extra;
+        // obok opisu jest dużo miejsca - krótkie teksty (data, seria) w jednym wierszu
+        return ['ga-text', ...(description !== undefined && value !== undefined && value.length <= 24 ? ['ga-num'] : [])];
+    };
+    const cls = (base: string, i: number, value?: string) => [base, ...columnClasses(i, value), ...(i === sorted ? ['ga-sorted'] : [])].join(' ');
     const header = table.headers.map((h, i) => `<th class="${cls('ga-th', i)}">${escapeHtml(h)}</th>`).join('');
+    const cell = (v: string, i: number) => (i === description ? escapeHtml(v).replace(/\r?\n/g, '<br>') : escapeHtml(v));
     const rowClass = (row: string[], r: number) => (table.grouped ? (row[0] ? ' class="ga-group"' : '') : r % 2 ? ' class="ga-tr-alt"' : '');
     const body = table.rows.map((row, r) => `<tr${rowClass(row, r)}>`
-        + `${row.map((v, i) => `<td class="${cls('ga-td', i, valueClasses(v))}">${escapeHtml(v)}</td>`).join('')}</tr>`).join('');
+        + `${row.map((v, i) => `<td class="${cls('ga-td', i, v)}">${cell(v, i)}</td>`).join('')}</tr>`).join('');
     const wide = table.headers.length >= WIDE_TABLE_COLUMNS ? ' ga-table-wide' : '';
-    return `<table align="center" cellspacing="0" cellpadding="0" class="ga-table${wide}"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table>`;
+    const events = description !== undefined ? ' ga-events' : '';
+    return `<table align="center" cellspacing="0" cellpadding="0" class="ga-table${wide}${events}"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
 /** Nagłówek sekcji (wykres, ranking, prognoza): tytuł i zakres dat */
@@ -157,9 +167,45 @@ export function sectionHeadingHtml(title: string, period: string): string {
 }
 
 /** Tabela prognozy z tytułem; main - tabela zbiorcza */
-export function titledTableHtml(table: { title: string; headers: string[]; rows: string[][] }, main = false): string {
+export function titledTableHtml(table: TitledTable, main = false): string {
     const tag = main ? 'h4' : 'h5';
-    return `<${tag} class="ga-table-title${main ? ' ga-table-title-main' : ''}">${escapeHtml(table.title)}</${tag}>${tableHtml(table, 1)}`;
+    return `<${tag} class="ga-table-title${main ? ' ga-table-title-main' : ''}">${escapeHtml(table.title)}</${tag}>${tableHtml(table)}`;
+}
+
+/** Zdarzenie na wykresie i jednostka jego serii */
+export type ChartEventRow = VisibleEvent & { unit?: string };
+
+/**
+ * Nagłe wzrosty i spadki z numerami jak na wykresie - wspólne dla HTML i PDF; null, gdy nie ma czego opisać
+ * (wykluczone są tylko na wykresie). Bez wyjaśnienia - "–".
+ */
+export function eventsTable(events: readonly ChartEventRow[], rendered: RenderedChart): TitledTable | null {
+    const rows = events.filter(e => e.number !== null).map(({ event, number, timestamp, unit }) => {
+        const change = event.to !== undefined && event.from !== undefined ? event.to - event.from : null;
+        // dane dzienne - sama data (godzina kubełka nic nie mówi)
+        const points = rendered.chart.sourceSeries.find(s => s.label === event.series)?.points ?? [];
+        const date = new Date(timestamp);
+        return [
+            String(number), typicalStep(points) >= 20 * 3_600_000 ? formatDisplayDay(date) : formatDisplayDate(date), event.series,
+            change === null ? event.type : eventChangeText(event.from!, event.to!, unit),
+            event.description.trim() || '–',
+        ];
+    });
+    return rows.length
+        ? { title: 'Duże zmiany na wykresie', headers: ['Nr', 'Data', 'Seria', 'Zmiana', 'Wyjaśnienie'], rows, textColumns: 3, descriptionColumn: 4 }
+        : null;
+}
+
+/** "+501 GB (+5,1%)" */
+export function eventChangeText(from: number, to: number, unit?: string): string {
+    const change = to - from;
+    const sign = change > 0 ? '+' : change < 0 ? '−' : '';
+    return `${sign}${formatValue(Math.abs(change), unit)}${from !== 0 ? ` (${percent((change / Math.abs(from)) * 100)})` : ''}`;
+}
+
+/** "9,8 TB → 10,3 TB (+5,1%)" - do events.json */
+export function eventSummary(from: number, to: number, unit?: string): string {
+    return `${formatValue(from, unit)} → ${formatValue(to, unit)}${from !== 0 ? ` (${percent(((to - from) / Math.abs(from)) * 100)})` : ''}`;
 }
 
 /** Nagłówek części prognozy dotyczącej jednej serii */

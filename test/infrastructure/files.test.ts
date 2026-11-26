@@ -5,9 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FilesystemReportWriter } from '../../src/infrastructure/files/filesystem-report-writer';
+import { StoredEvent } from '../../src/domain/reporting/events';
+import { JsonReportEventRepository } from '../../src/infrastructure/files/json-report-event.repository';
 import { CanvasPdfRenderer } from '../../src/infrastructure/files/canvas-pdf.renderer';
 import { ReportDocument } from '../../src/application/ports';
-import { blueprintFileSchema, parseWithSchema, reportFileSchema } from '../../src/infrastructure/files/file-schemas';
+import { blueprintFileSchema, parseWithSchema, reportEventsFileSchema, reportFileSchema } from '../../src/infrastructure/files/file-schemas';
 import { renderSchema, SCHEMAS } from '../../tools/generate-schemas';
 
 test('Zapis raportu: samodzielny HTML z osadzonymi wykresami, PDF z treści dokumentu', async () => {
@@ -133,4 +135,65 @@ test('PDF: tekst z osadzoną czcionką (mały plik, wyszukiwanie), długa tabela
     assert.match(pdf.toString('latin1'), /\/FontFile\d?/, 'czcionka osadzona');
     assert.ok(pdf.length < 100_000, `rozmiar ${pdf.length} B`);
     assert.equal(pdf.toString('latin1').match(/\/Type \/Page\b(?!s)/g)!.length, 3, '90 wierszy na 3 stronach');
+});
+
+test('Zdarzenia raportu (events.json): zapis, brak zapisu bez zmian, najnowsze na górze, wpis ręczny bez id, uszkodzony plik nietknięty', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'events-'));
+    await fs.mkdir(path.join(dir, 'r'));
+    const file = path.join(dir, 'r', 'events.json');
+    const repo = new JsonReportEventRepository(dir, path.join(dir, 'schemas'));
+    assert.deepEqual(await repo.load('r'), []);
+    await repo.update('r', current => current);
+    await assert.rejects(fs.access(file), 'nic się nie zmieniło - pliku nie ma');
+
+    const event = (id: string, time: string): StoredEvent => ({ id, chart: 'a', series: 'S', type: 'wzrost', time, description: '', exclude: false });
+    assert.equal(await repo.update('r', () => [event('1', '2026-01-01 10:00'), event('2', '2026-03-01 10:00')]), file);
+    assert.deepEqual((await repo.load('r')).map(e => e.id), ['2', '1']);
+    assert.match(await fs.readFile(file, 'utf-8'), /"\$schema": "..\/schemas\/report-events.schema.json"/);
+    assert.deepEqual(await fs.readdir(path.join(dir, 'r')), ['events.json'], 'bez pliku tymczasowego');
+
+    const before = (await fs.stat(file)).mtimeMs;
+    await repo.update('r', current => [...current]);
+    assert.equal((await fs.stat(file)).mtimeMs, before);
+
+    await fs.writeFile(file, JSON.stringify({ events: [{ chart: 'a', series: 'S', type: 'spadek', time: '2026-02-01 08:00', description: 'ręczny' }] }));
+    assert.deepEqual((await repo.load('r')).map(e => [e.id, e.description, e.exclude]), [['a-20260201-spadek-recznie1', 'ręczny', false]]);
+
+    for (const broken of ['{ "events": [', '{ "events": [{ "chart": "a", "series": "S", "type": "wzrost", "time": "2026-13-01 08:00" }] }',
+        '{ "events": [{ "chart": "a", "series": "S", "type": "wzrost", "time": "2026-01-01 08:00", "opis": "literówka" }] }']) {
+        await fs.writeFile(file, broken);
+        await assert.rejects(repo.update('r', () => []), /events\.json/);
+        assert.equal(await fs.readFile(file, 'utf-8'), broken);
+    }
+    await assert.rejects(repo.load('../x'), /identyfikator/);
+});
+
+test('Przykładowa konfiguracja zdarzeń (config/report-events.example) jest poprawna', async () => {
+    const read = async (name: string) => JSON.parse(await fs.readFile(path.join('config/report-events.example', name), 'utf-8'));
+    const report = parseWithSchema(reportFileSchema, await read('report.json'), 'report.json');
+    const { events } = parseWithSchema(reportEventsFileSchema, await read('events.json'), 'events.json');
+    const charts = new Set(report.charts.map(c => c.id));
+    assert.ok(report.events && events.length >= 3 && events.every(e => charts.has(e.chart)));
+    assert.ok(events.some(e => e.description) && events.some(e => e.exclude));
+    for (const bad of [{}, { rise: {} }, { rise: { percent: -1 } }, { rise: { percent: 5 }, window: 'doba' }]) {
+        assert.throws(() => parseWithSchema(reportFileSchema, { ...report, events: bad }, 'r.json'), /events/, JSON.stringify(bad));
+    }
+});
+
+test('PDF: tabela wyjaśnień - długi opis zawijany, wiersze przechodzą na kolejne strony', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pdf-'));
+    const render = async (rows: string[][]) => {
+        const file = path.join(dir, `${rows.length}.pdf`);
+        await new CanvasPdfRenderer().render({
+            title: 'T', description: '', period: 'p', generatedAt: 'g', attention: [],
+            sections: [{
+                kind: 'chart', title: 'S', period: 'p', chart: null, notes: [], table: null,
+                events: { title: 'Duże zmiany', headers: ['Nr', 'Data', 'Seria', 'Zmiana', 'Wyjaśnienie'], rows, textColumns: 3, descriptionColumn: 4 },
+            }],
+        }, file, { format: 'A4', landscape: false });
+        return (await fs.readFile(file)).toString('latin1').match(/\/Type \/Page\b(?!s)/g)!.length;
+    };
+    const row = ['1', '03.11.2026', 'LPAR1 / SG2', '+501 GB (+5,1%)', 'Migracja danych z LPAR3 '.repeat(30)];
+    assert.equal(await render([row]), 1);
+    assert.ok(await render(Array(12).fill(row)) >= 2);
 });

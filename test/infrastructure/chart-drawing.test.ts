@@ -34,3 +34,22 @@ test('gnuplot: tytuły i etykiety z danych w apostrofach - bez wykonania `polece
     }
     assert.ok(script.includes("set output '/tmp/o''ut.svg'"));
 });
+
+test('gnuplot: zdarzenia - trójkąt na serii (pełny / pusty), pionowa linia i numer; prawa oś', async () => {
+    const { GnuplotChartRenderer } = await import('../../src/infrastructure/charting/gnuplot.renderer.js');
+    const { Chart } = await import('../../src/domain/charting/chart.js');
+    let script = '';
+    const t = new Date(2026, 8, 1).getTime();
+    const chart = new Chart({ title: 'T', baseUnits: 'GB', rightUnit: 'percentunit', xRange: { from: t, to: t + 10 } });
+    chart.addSeries('A', [{ timestamp: t, value: 2048 }, { timestamp: t + 10, value: 2048 }]);
+    chart.addEvent({ timestamp: t, value: 2048, axis: 'left', direction: 'rise', number: 1 });
+    chart.addEvent({ timestamp: t, value: 0.5, axis: 'right', direction: 'fall', number: 2 });
+    chart.addEvent({ timestamp: t, value: 1024, axis: 'left', direction: 'fall', number: null });
+    chart.addEvent({ timestamp: t + 99, value: 1, axis: 'left', direction: 'rise', number: 3 });
+    await new GnuplotChartRenderer({ execute: async (s: string) => { script = s; } } as never).render(chart, '/tmp/x.svg');
+    assert.match(script, /set label 1001 '1' at first "2026-09-01 00:00:00", first 2 front point pt 9 /);
+    assert.match(script, /set label 1002 '2' at first "2026-09-01 00:00:00", second 50 front point pt 11 /);
+    assert.match(script, /set label 1003 '' at first "2026-09-01 00:00:00", first 1 front point pt 10 /);
+    assert.equal(script.match(/set arrow 100\d/g)!.length, 2, 'wykluczone bez linii, poza osią pominięte');
+    assert.ok(!script.includes("'3'"));
+});

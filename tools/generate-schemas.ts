@@ -7,10 +7,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { blueprintFileSchema, reportFileSchema } from '../src/infrastructure/files/file-schemas';
+import { blueprintFileSchema, reportEventsFileSchema, reportFileSchema } from '../src/infrastructure/files/file-schemas';
 
 export const SCHEMAS = {
     'report.schema.json': { schema: reportFileSchema, title: 'Definicja raportu (reports/<id>/report.json)' },
+    'report-events.schema.json': { schema: reportEventsFileSchema, title: 'Zdarzenia raportu: wyjaśnienia wzrostów i spadków (reports/<id>/events.json)' },
     'blueprint.schema.json': { schema: blueprintFileSchema, title: 'Blueprint schematu danych (blueprints/<nazwa>.json)' },
 };
 

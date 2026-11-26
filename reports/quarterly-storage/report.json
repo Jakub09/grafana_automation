@@ -1,0 +1,111 @@
+{
+  "$schema": "../../schemas/report.schema.json",
+  "title": "Kwartalny raport zajętości storage",
+  "description": "Poprzedni kwartał kalendarzowy w porównaniu z tym samym kwartałem w dwóch poprzednich latach i z kwartałem wcześniej.",
+  "template": "template.html",
+  "timeRange": {
+    "from": "now-1Q/Q",
+    "to": "now-1Q/Q"
+  },
+  "compare": {
+    "years": 2,
+    "label": "{period}"
+  },
+  "charts": [
+    {
+      "id": "lpar1",
+      "title": "LPAR1 - zajętość storage groups rok do roku",
+      "database": "mfmetrics",
+      "unit": "decgbytes",
+      "yLabel": "Zajętość",
+      "interval": "1d",
+      "queries": [
+        {
+          "alias": "$tag_SGN",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval), \"SGN\" fill(none)"
+        }
+      ]
+    },
+    {
+      "id": "lpar1-kwartal",
+      "title": "LPAR1 - zajętość storage groups kwartał do kwartału",
+      "database": "mfmetrics",
+      "unit": "decgbytes",
+      "yLabel": "Zajętość",
+      "interval": "1d",
+      "compare": {
+        "period": "1Q",
+        "label": "{period}"
+      },
+      "queries": [
+        {
+          "alias": "$tag_SGN",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval), \"SGN\" fill(none)"
+        }
+      ]
+    },
+    {
+      "id": "lpar1-rok",
+      "title": "LPAR1 - trend roczny",
+      "database": "mfmetrics",
+      "unit": "decgbytes",
+      "yLabel": "Zajętość",
+      "timeRange": {
+        "from": "now-4Q/Q",
+        "to": "now-1Q/Q"
+      },
+      "interval": "1d",
+      "compare": false,
+      "queries": [
+        {
+          "alias": "$tag_SGN",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval), \"SGN\" fill(none)"
+        }
+      ],
+      "analyses": [
+        {
+          "type": "trend",
+          "forecast": "1Q"
+        }
+      ]
+    }
+  ],
+  "rankings": [
+    {
+      "id": "growth",
+      "title": "Najszybciej rosnące storage groupy w kwartale",
+      "database": "mfmetrics",
+      "unit": "decgbytes",
+      "interval": "1d",
+      "metric": "change",
+      "limit": 10,
+      "queries": [
+        {
+          "alias": "$tag_LPAR / $tag_SGN",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval), \"LPAR\", \"SGN\" fill(none)"
+        }
+      ]
+    }
+  ],
+  "output": {
+    "formats": [
+      "html",
+      "pdf"
+    ],
+    "directory": "reports-output/archiwum/{id}",
+    "fileName": "{id}-{period}",
+    "pdf": {
+      "format": "A4",
+      "landscape": true
+    }
+  },
+  "email": {
+    "enabled": true,
+    "recipients": [
+      "storage-team@local.internal",
+      "kierownik@local.internal"
+    ],
+    "subject": "[RAPORT KWARTALNY] {title} - {period}{attention}",
+    "attachPdf": true
+  }
+}

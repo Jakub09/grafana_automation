@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <title>Tabela wyjaśnień wzrostów i spadków</title>
+  <!-- Próbka z "npm run samples" (tools/report-samples.ts) - plik jest nadpisywany. Wygląd zmieniaj w templates/report/report.css. -->
+  <link rel="stylesheet" href="../report.css">
+  <style>
+  .probka-opis { max-width: 960px; margin: 0 auto; padding: 20px 8px 0; font: 13px/1.6 Arial, Helvetica, sans-serif; color: #444; }
+  .probka-opis code { font-family: Consolas, monospace; background: #fff; border: 1px solid #ccc; padding: 0 4px; }
+  .probka-opis h1 { font-size: 18px; margin: 0 0 4px; color: #111; }
+  .probka-opis h2 { font-size: 15px; margin: 0; color: #111; }
+</style>
+</head>
+<body>
+<div class="probka-opis"><h1>Tabela wyjaśnień wzrostów i spadków</h1>Klasy: <code>.ga-desc</code> <code>.ga-down</code> <code>.ga-events</code> <code>.ga-muted</code> <code>.ga-num</code> <code>.ga-table</code> <code>.ga-table-title</code> <code>.ga-td</code> <code>.ga-text</code> <code>.ga-th</code> <code>.ga-tr-alt</code> <code>.ga-up</code><br><a href="index.html">wszystkie próbki</a></div>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="ga-bg"><tr><td align="center" class="ga-outer">
+<table role="presentation" width="960" cellspacing="0" cellpadding="0" border="0" class="ga-container"><tr>
+
+<!-- ELEMENT: Tabela wyjaśnień wzrostów i spadków -->
+<td class="ga-content">
+<h5 class="ga-table-title">Duże zmiany na wykresie</h5>
+<table align="center" cellspacing="0" cellpadding="0" class="ga-table ga-events">
+  <thead>
+    <tr>
+      <th class="ga-th ga-text">Nr</th>
+      <th class="ga-th ga-text">Data</th>
+      <th class="ga-th ga-text">Seria</th>
+      <th class="ga-th">Zmiana</th>
+      <th class="ga-th ga-desc">Wyjaśnienie</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ga-td ga-text ga-num">1</td>
+      <td class="ga-td ga-text ga-num">03.11.2026</td>
+      <td class="ga-td ga-text ga-num">LPAR1 / SG1</td>
+      <td class="ga-td ga-num ga-up">+456 GB (+25,2%)</td>
+      <td class="ga-td ga-desc">Migracja danych z LPAR3 (zmiana CHG-000123). Stare kopie zostaną usunięte po odbiorze przez zespół aplikacyjny.</td>
+    </tr>
+    <tr class="ga-tr-alt">
+      <td class="ga-td ga-text ga-num">2</td>
+      <td class="ga-td ga-text ga-num">15.11.2026</td>
+      <td class="ga-td ga-text ga-num">LPAR1 / SG1</td>
+      <td class="ga-td ga-num ga-down">−348 GB (−15%)</td>
+      <td class="ga-td ga-desc ga-muted">–</td>
+    </tr>
+  </tbody>
+  </table>
+</td>
+<!-- /ELEMENT -->
+
+</tr></table>
+</td></tr></table>
+</body>
+</html>

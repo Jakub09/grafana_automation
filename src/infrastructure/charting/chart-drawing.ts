@@ -1,5 +1,5 @@
 import type { CanvasRenderingContext2D } from 'canvas';
-import { Chart, timeAxisFormat } from '../../domain/charting/chart';
+import { Chart, EVENT_COLORS, timeAxisFormat } from '../../domain/charting/chart';
 
 export interface Box {
     x: number;
@@ -265,6 +265,58 @@ export function drawChart(ctx: CanvasRenderingContext2D, chart: Chart, box: Box,
         ctx.textAlign = right ? 'left' : 'right';
         ctx.fillText(marker.label, right ? x + 4 * s : x - 4 * s, y);
     });
+
+    // 8b. Zdarzenia (nagłe wzrosty i spadki): pionowa linia, trójkąt na serii i numer obok (w miejscu bez innego numeru)
+    const eventX = (t: number) => Math.min(padding.left + graphWidth, Math.max(padding.left, toX(t)));
+    for (const e of chart.events) {
+        if (e.number === null) continue;
+        ctx.strokeStyle = hexToRgba(EVENT_COLORS[e.direction], 0.55);
+        ctx.lineWidth = Math.max(0.5, s);
+        ctx.setLineDash([3 * s, 4 * s]);
+        ctx.beginPath();
+        ctx.moveTo(eventX(e.timestamp), padding.top);
+        ctx.lineTo(eventX(e.timestamp), padding.top + graphHeight);
+        ctx.stroke();
+        ctx.setLineDash([]);
+    }
+    const taken: { x: number; y: number; w: number; h: number }[] = [];
+    const overlaps = (a: { x: number; y: number; w: number; h: number }) =>
+        taken.some(b => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h);
+    ctx.font = `bold ${fontSize}px ${font}`;
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    for (const e of chart.events) {
+        const x = eventX(e.timestamp);
+        const rawY = e.axis === 'right' ? toYRight(e.value * chart.rightScale) : toY(e.value / divider);
+        const y = Math.min(padding.top + graphHeight, Math.max(padding.top, rawY));
+        const r = (e.number === null ? 5 : 7) * s;
+        const tip = e.direction === 'rise' ? -1 : 1; // wierzchołek w górę / w dół
+        ctx.beginPath();
+        ctx.moveTo(x, y + tip * r);
+        ctx.lineTo(x - r, y - tip * r * 0.8);
+        ctx.lineTo(x + r, y - tip * r * 0.8);
+        ctx.closePath();
+        ctx.lineWidth = 1.5 * s;
+        ctx.fillStyle = e.number === null ? '#FFFFFF' : EVENT_COLORS[e.direction];
+        ctx.strokeStyle = e.number === null ? EVENT_COLORS.excluded : '#FFFFFF';
+        ctx.fill();
+        ctx.stroke();
+        if (e.number === null) continue;
+
+        const label = String(e.number);
+        const w = ctx.measureText(label).width + 4 * s, h = fontSize + 3 * s;
+        const boxes = [
+            { x: x + r + 2 * s, y: y - h - r * 0.4 }, { x: x - r - 2 * s - w, y: y - h - r * 0.4 },
+            { x: x + r + 2 * s, y: y + r * 0.4 }, { x: x - r - 2 * s - w, y: y + r * 0.4 },
+            { x: x + r + 2 * s, y: y - 2 * h - r }, { x: x - r - 2 * s - w, y: y - 2 * h - r },
+        ].map(b => ({ ...b, w, h })).filter(b => b.x >= padding.left && b.x + w <= width - 2 * s && b.y >= 0);
+        const box = boxes.find(b => !overlaps(b)) ?? boxes[0] ?? { x: x + r, y: y - h, w, h };
+        taken.push(box);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.fillRect(box.x, box.y, w, h);
+        ctx.fillStyle = EVENT_COLORS[e.direction];
+        ctx.fillText(label, box.x + 2 * s, box.y + 1.5 * s);
+    }
 
     // 9. Osie
     ctx.strokeStyle = '#9CA3AF';

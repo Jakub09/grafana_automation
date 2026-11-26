@@ -8,4 +8,7 @@ reports-output/
 config/email-routing.json
 data/
 blueprints/
+# zdarzenia raportów z wyjaśnieniami - powstają i są edytowane na serwerze (w bundle też ich nie ma)
+reports/*/events.json
+dev/reports/*/events.json
 nowe_metryki.txt

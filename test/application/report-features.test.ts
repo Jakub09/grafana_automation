@@ -12,6 +12,8 @@ import { createRandom } from '../../src/domain/forecasting/random';
 import { PlannedDashboard } from '../../src/domain/provisioning/provisioning-planner';
 import { ReportDefinition, ReportDefinitionProps } from '../../src/domain/reporting/report-definition';
 import { logger } from '../../src/shared/logger';
+import { ReportEventRepository } from '../../src/application/ports';
+import { StoredEvent } from '../../src/domain/reporting/events';
 import { FakeMail, FakeRenderer, FakeReportWriter, InMemoryDashboards, StaticTemplates } from './fakes';
 
 logger.initialize({ consoleLevel: 'error' });
@@ -457,4 +459,156 @@ test('Plik raportu: "compare" raportu jest domyślne dla wykresów, wykres je na
     ]);
     await write({ years: 3, label: 'lata' }, [{}]);
     await assert.rejects(new JsonReportDefinitionRepository(dir).findById('r'), /compare/);
+});
+
+/** Repozytorium zdarzeń w pamięci */
+class MemoryEvents implements ReportEventRepository {
+    updates = 0;
+    constructor(public events: StoredEvent[] = [], public failure?: string) {}
+    async load() {
+        if (this.failure) throw new Error(this.failure);
+        return this.events;
+    }
+    async update(_id: string, change: (current: StoredEvent[]) => StoredEvent[]) {
+        this.updates++;
+        this.events = change(await this.load());
+        return '/r/events.json';
+    }
+}
+
+/** Skok o `jump` od 15.09.2026 (InfluxDB na niby z wartością stałą) */
+function setupEvents(def: ReportDefinition, events: MemoryEvents, template = '{{CHARTS}}') {
+    const { mail, writer } = setup(def, template);
+    const jumpAt = Date.UTC(2026, 8, 15);
+    const metrics = new LinearMetrics();
+    const base = metrics.query.bind(metrics);
+    metrics.query = async q => (await base(q)).map(s => new TimeSeries('m', s.tags, s.points.map(p => ({ ...p, value: p.value + (p.timestamp >= jumpAt ? Number(q.match(/jump=(\d+)/)?.[1] ?? 0) : 0) }))));
+    const renderer = new FakeRenderer();
+    const service = new ReportService({ list: async () => [def], findById: async () => def }, new InMemoryDashboards(),
+        new ChartService(metrics, renderer, path.join(os.tmpdir(), 'grafana-automation-test')), new StaticTemplates(template), mail, writer, { outputPath: '/out', events });
+    return { service, writer, mail, metrics, renderer };
+}
+const eventsDefinition = (chart: Partial<ReportDefinitionProps['charts'][number]> = {}) => definition({
+    timeRange: { from: '2026-09-01', to: '2026-09-30' },
+    charts: [{
+        id: 'sg', title: 'SG', unit: 'decgbytes', interval: '1d', events: { rise: { percent: 10 }, window: '1d' },
+        source: { type: 'queries', queries: [{ alias: '$tag_SGN', query: 'SELECT groups=SG1:0,SG2:0 base=1000 jump=300 WHERE $timeFilter' }] }, ...chart,
+    }],
+});
+
+test('Zdarzenia w raporcie: zapis nowych, oznaczenia na wykresie, "–" bez wyjaśnienia; opis i wykluczenie przy kolejnym raporcie', async () => {
+    const events = new MemoryEvents();
+    const first = setupEvents(eventsDefinition(), events);
+    const result = await first.service.run('r');
+    assert.deepEqual([result.events!.added.length, result.events!.undescribed, result.events!.file], [2, 2, '/r/events.json']);
+    assert.deepEqual(events.events.map(e => [e.chart, e.series, e.type, e.summary, e.description, e.exclude]), [
+        ['sg', 'SG1', 'wzrost', '1 000 GB → 1,27 TB (+30%)', '', false], ['sg', 'SG2', 'wzrost', '1 000 GB → 1,27 TB (+30%)', '', false]]
+        .map(r => r.map(v => (typeof v === 'string' ? v.replace('1 000', (1000).toLocaleString('pl-PL')) : v))));
+    assert.deepEqual(first.renderer.charts[0].events.map(e => [e.number, e.direction, e.value]), [[1, 'rise', 1300], [2, 'rise', 1300]]);
+    const [section] = first.writer.requests[0].document.sections;
+    assert.deepEqual(section.events!.rows.map(r => [r[0], r[2], r[3], r[4]]), [['1', 'SG1', '+300 GB (+30%)', '–'], ['2', 'SG2', '+300 GB (+30%)', '–']]);
+    assert.match(section.events!.rows[0][1], /^15\.09\.2026$/, 'dane dzienne - sama data');
+
+    events.events = events.events.map(e => (e.series === 'SG1' ? { ...e, exclude: true, description: 'nieważne' } : { ...e, description: 'Migracja <CHG-1>\ndruga linia' }));
+    const second = setupEvents(eventsDefinition(), events);
+    const again = await second.service.run('r');
+    assert.deepEqual([again.events!.added.length, again.events!.undescribed, again.events!.items.length], [0, 0, 2]);
+    assert.deepEqual(second.renderer.charts[0].events.map(e => e.number), [null, 1]);
+    const html = second.writer.requests[0].html;
+    assert.match(html, /<td class="ga-td ga-desc">Migracja &lt;CHG-1&gt;<br>druga linia<\/td>/);
+    assert.match(html, /class="ga-table ga-events"/);
+    assert.ok(!html.includes('nieważne'), 'wykluczone - bez opisu');
+    assert.ok(html.indexOf('ga-events') > html.indexOf('Średnia [TB]'), 'pod tabelą statystyk');
+});
+
+test('Zdarzenia: edycja w trakcie raportu nie ginie, uszkodzony plik nie zatrzymuje raportu, saveEvents: false, events wyłączone', async () => {
+    const events = new MemoryEvents();
+    const a = setupEvents(eventsDefinition(), events);
+    await a.service.run('r');
+    const render = a.renderer.render.bind(a.renderer);
+    a.renderer.render = async (chart, out) => { // użytkownik dopisuje opis, gdy raport już trwa
+        events.events = events.events.map(e => ({ ...e, description: 'dopisane w trakcie' }));
+        await render(chart, out);
+    };
+    await a.service.run('r');
+    assert.ok(events.events.every(e => e.description === 'dopisane w trakcie'));
+
+    const broken = new MemoryEvents([], 'Niepoprawny JSON w events.json');
+    const b = setupEvents(eventsDefinition(), broken);
+    const result = await b.service.run('r');
+    assert.match(result.events!.error!, /Niepoprawny JSON/);
+    assert.deepEqual([broken.updates, b.renderer.charts[0].events.length], [0, 2], 'oznaczenia są, plik bez zmian');
+    assert.match((await b.service.validate('r')).errors.join(), /Niepoprawny JSON/);
+
+    const readOnly = new MemoryEvents();
+    readOnly.update = async () => { throw new Error('EACCES'); };
+    const d = await setupEvents(eventsDefinition(), readOnly).service.run('r');
+    assert.deepEqual([d.events!.error, d.files.html], ['EACCES', '/out/r/r.html'], 'brak prawa zapisu - raport powstaje');
+
+    const unsaved = new MemoryEvents();
+    await setupEvents(eventsDefinition(), unsaved).service.run('r', { saveEvents: false });
+    assert.equal(unsaved.updates, 0);
+
+    const off = new MemoryEvents();
+    const c = setupEvents(eventsDefinition({ events: undefined }), off);
+    assert.equal((await c.service.run('r')).events, undefined);
+    assert.equal(c.renderer.charts[0].events.length, 0);
+    await assert.rejects(c.service.detectEvents('r'), /"events"/);
+});
+
+test('report events: wykrycie bez rysowania, maila i zapytań o okresy porównawcze; filtr serii; podgląd bez zapisu', async () => {
+    const events = new MemoryEvents();
+    const def = eventsDefinition({ events: { rise: { percent: 10 }, window: '1d', series: ['SG2'] }, compare: { years: 2, overlay: true, label: '{year}' } });
+    const { service, writer, mail, metrics, renderer } = setupEvents(def, events);
+    const preview = await service.detectEvents('r', { save: false });
+    assert.deepEqual([preview.items.map(e => e.series), preview.file, events.updates], [['SG2'], undefined, 0]);
+    assert.equal((await service.detectEvents('r')).file, '/r/events.json');
+    assert.deepEqual([renderer.charts.length, writer.requests.length, mail.sent.length, metrics.queries.length], [0, 0, 0, 2]);
+    // spoza okresu nic nie wykryto, a zapisane zostaje
+    assert.equal((await service.detectEvents('r', { timeRange: { from: '2026-07-01', to: '2026-07-31' } })).items.length, 0);
+    assert.equal(events.events.length, 1);
+});
+
+test('Szablon: {{EVENTS:id}} osobno, a bez niego zdarzenia pod {{TABLE:id}}; brak zdarzeń = pusto', async () => {
+    const html = async (template: string, chart = {}) => {
+        const { service, writer } = setupEvents(eventsDefinition(chart), new MemoryEvents(), template);
+        assert.deepEqual((await service.validate('r')).errors, []);
+        await service.run('r');
+        return writer.requests[0].html;
+    };
+    assert.match(await html('{{TABLE:sg}}'), /Średnia.*ga-events/s);
+    assert.match(await html('{{EVENTS:sg}}<hr>{{TABLE:sg}}'), /ga-events.*<hr>(?!.*ga-events)/s);
+    assert.ok(!(await html('{{TABLE:sg}}', { events: { rise: { percent: 99 }, window: '1d' } })).includes('ga-events'));
+});
+
+test('Raport kwartalny: --quarter zmienia zakres raportu, a wykres z własnym zakresem liczy względem końca kwartału; {period} w nazwie, temacie, porównaniach', async () => {
+    const queries = { type: 'queries' as const, queries: [{ alias: 'SG1', query: 'SELECT base=1000 rate=1 WHERE $timeFilter' }] };
+    const def = definition({
+        title: 'Kwartalny', timeRange: { from: 'now-1Q/Q', to: 'now-1Q/Q' },
+        charts: [
+            { id: 'q', title: 'Q', interval: '1d', compare: { period: '1Q', overlay: true, label: '{period}' }, source: queries },
+            { id: 'y', title: 'Y', interval: '1d', timeRange: { from: 'now-4Q/Q', to: 'now-1Q/Q' }, compare: { years: 1, overlay: false, label: '{period}' }, source: queries },
+        ],
+        output: { formats: ['html'], fileName: '{id}-{period}', pdf: { format: 'A4', landscape: false } },
+        email: { enabled: true, recipients: ['a@x.pl'], subject: '{title} - {period}', attachPdf: false, onlyIfAttention: false },
+    });
+    const { service, writer, mail } = setup(def, '<h1>{{PERIOD}}</h1>{{CHARTS}}');
+    const result = await service.run('r', { quarter: '2026Q2' });
+    assert.equal(result.period.label, 'Q2 2026');
+    const day = (d: string) => { const x = new Date(d); return `${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()}`; };
+    assert.deepEqual(result.charts.map(c => [day(c.from), day(c.to)]), [['2026-4-1', '2026-6-30'], ['2025-7-1', '2026-6-30']]);
+    assert.equal(writer.requests[0].fileName, 'r-2026-Q2');
+    assert.equal(mail.sent[0].subject, 'Kwartalny - Q2 2026');
+    assert.match(writer.requests[0].html, /<h1>Q2 2026<\/h1>/);
+    assert.match(writer.requests[0].document.period, /^Q2 2026 \(01\.04\.2026 00:00 – 30\.06\.2026 23:59\)$/);
+    const [q, y] = writer.requests[0].document.sections;
+    assert.ok(q.chart!.series.some(s => s.label === 'SG1 (Q1 2026)'));
+    assert.ok(q.table!.headers.some(h => h.startsWith('Średnia (Q1 2026)')));
+    assert.deepEqual(y.table!.rows.map(r => r[1]), ['01.07.2025–30.06.2026', '01.07.2024–30.06.2025']);
+
+    // --from/--to nadal nadpisuje wszystkie wykresy; oba naraz to błąd
+    const all = await service.run('r', { email: false, timeRange: { from: '2026-04-01', to: '2026-06-30' } });
+    assert.deepEqual(all.charts.map(c => day(c.from)), ['2026-4-1', '2026-4-1']);
+    await assert.rejects(service.run('r', { quarter: '2026Q2', timeRange: { from: '2026-04-01' } }), /nie oba/);
+    await assert.rejects(service.run('r', { quarter: '2026Q9' }), /kwartał/);
 });

@@ -28,12 +28,13 @@ export function reportsRouter(c: Container, registry: ApiRegistry) {
         description: 'Pliki wg "output", e-mail wg "email"; oba można nadpisać. from/to nadpisują zakres wszystkich wykresów.',
         body: runReportSchema,
     }, asyncHandler(async (req, res) => {
-        const { email, recipients, formats, from, to } = parseBody(runReportSchema, req.body);
+        const { email, recipients, formats, from, to, quarter } = parseBody(runReportSchema, req.body);
         res.json(await c.reports.run(req.params.id, {
             email,
             recipients,
             formats,
             timeRange: from ? { from, to } : undefined,
+            quarter,
         }));
     }));
 
@@ -43,11 +44,13 @@ export function reportsRouter(c: Container, registry: ApiRegistry) {
         query: renderReportSchema,
         produces: 'file',
     }, asyncHandler(async (req, res) => {
-        const { format, from, to } = parseBody(renderReportSchema, req.query);
+        const { format, from, to, quarter } = parseBody(renderReportSchema, req.query);
         const result = await c.reports.run(req.params.id, {
             email: false,
             formats: [format],
             outputDirectory: path.join(os.tmpdir(), 'grafana-automation-render', req.params.id),
+            quarter,
+            saveEvents: false,
             timeRange: from ? { from, to } : undefined,
         });
         const file = result.files[format]!;

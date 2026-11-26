@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <title>{{REPORT_TITLE}}</title>
+</head>
+<!-- Układ tabelowy o stałej szerokości (960 px) - zgodny z Outlookiem; wygląd: klasy ga-* z templates/report/report.css -->
+<body>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="ga-bg">
+    <tr>
+      <td align="center" class="ga-outer">
+        <table role="presentation" width="960" cellspacing="0" cellpadding="0" border="0" class="ga-container">
+          <tr>
+            <td class="ga-header">
+              <div class="ga-header-title">{{REPORT_TITLE}}</div>
+              <div class="ga-header-subtitle">{{PERIOD}} · {{PERIOD_FROM}} – {{PERIOD_TO}} · wygenerowano {{GENERATED_AT}}</div>
+            </td>
+          </tr>
+          <tr>
+            <td class="ga-content">
+              <p class="ga-description">{{REPORT_DESCRIPTION}}</p>
+              <!-- ramka "wymaga uwagi" tylko, gdy są pozycje (warunki "attention" w report.json) -->
+              {{#IF ATTENTION}}{{ATTENTION}}{{/IF}}
+              {{CHARTS}}
+              {{RANKINGS}}
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

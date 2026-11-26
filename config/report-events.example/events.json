@@ -1,0 +1,41 @@
+{
+  "$schema": "../../schemas/report-events.schema.json",
+  "events": [
+    {
+      "id": "sg-20261110-spadek-2b7d10",
+      "chart": "sg",
+      "series": "LPAR1 / SG2",
+      "type": "spadek",
+      "time": "2026-11-10 01:00",
+      "from": 10290,
+      "to": 9680,
+      "summary": "10,05 TB → 9,45 TB (−5,9%)",
+      "description": "Usunięcie zbiorów po migracji (zmiana CHG-000123).\nKolejne czyszczenie planowane na grudzień.",
+      "exclude": false
+    },
+    {
+      "id": "sg-20261105-wzrost-9c01fe",
+      "chart": "sg",
+      "series": "LPAR2 / SG1",
+      "type": "wzrost",
+      "time": "2026-11-05 01:00",
+      "from": 4400,
+      "to": 4990,
+      "summary": "4,3 TB → 4,87 TB (+13,4%)",
+      "description": "",
+      "exclude": true
+    },
+    {
+      "id": "sg-20261103-wzrost-a1b2c3",
+      "chart": "sg",
+      "series": "LPAR1 / SG2",
+      "type": "wzrost",
+      "time": "2026-11-03 01:00",
+      "from": 9100,
+      "to": 10290,
+      "summary": "8,89 TB → 10,05 TB (+13,1%)",
+      "description": "",
+      "exclude": false
+    }
+  ]
+}

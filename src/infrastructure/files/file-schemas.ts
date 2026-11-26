@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { analysisConfigSchema, queryAnalysisSchema } from '../../application/charting/analyses';
+import { eventTime } from '../../domain/reporting/events';
 import { MAX_COMPARISON_YEARS } from '../../domain/reporting/report-definition';
-import { validateTimeRangeSpec } from '../../domain/shared/time-range';
+import { PERIOD_PATTERN, validateTimeRangeSpec } from '../../domain/shared/time-range';
 import { ValidationError } from '../../shared/errors';
 
 /**
@@ -15,10 +16,10 @@ const interval = z.string().regex(/^\d+(s|m|h|d|w)$/, 'Oczekiwano interwału w f
     .describe('Stały interwał agregacji ($__interval), np. "1h". Domyślnie dobierany do zakresu (~500 punktów).');
 
 const timeRange = z.union([
-    z.string().regex(/^\d+[smhdwMy]$/, 'Skrót zakresu, np. "24h", "7d", "1M"')
-        .describe('Ostatni okres: "24h", "7d", "1M" (M - miesiąc, y - rok)'),
+    z.string().regex(PERIOD_PATTERN, 'Skrót zakresu, np. "24h", "7d", "1M", "1Q"')
+        .describe('Ostatni okres: "24h", "7d", "1M", "1Q" (M - miesiąc, Q - kwartał, y - rok)'),
     z.object({
-        from: z.string().describe('Początek: "now-7d", "now-1M/M" (początek poprzedniego miesiąca), "now/w", "2026-09-01"'),
+        from: z.string().describe('Początek: "now-7d", "now-1M/M" (początek poprzedniego miesiąca), "now-1Q/Q" (kwartału), "now/w", "2026-09-01"'),
         to: z.string().optional().describe('Koniec (domyślnie "now"): "now", "now-1M/M" (koniec poprzedniego miesiąca), "2026-09-30" (do końca dnia)'),
     }).strict(),
 ]).superRefine((spec, ctx) => {
@@ -43,7 +44,7 @@ const attention = z.object({
     growthPercent: z.number().positive().optional().describe('Wzrost w okresie (pierwsza -> ostatnia wartość) o więcej niż tyle %'),
     forecast: z.object({
         threshold: z.number().describe('Próg (jednostki danych)'),
-        within: z.string().regex(/^\d+[smhdwMy]$/, 'Okres, np. "30d"').describe('Horyzont prognozy, np. "30d"'),
+        within: z.string().regex(PERIOD_PATTERN, 'Okres, np. "30d"').describe('Horyzont prognozy, np. "30d"'),
     }).strict().optional().describe('Trend (regresja liniowa) osiągnie próg w tym czasie'),
 }).strict().describe('Warunki "wymaga uwagi" sprawdzane dla każdej serii; spełnione trafiają do {{ATTENTION}}');
 
@@ -92,23 +93,42 @@ const chartQuery = z.object({
 
 const comparisonOptions = [
     z.literal('previous'),
-    z.string().regex(/^\d+[smhdwMy]$/),
+    z.string().regex(PERIOD_PATTERN),
     z.object({
-        period: z.union([z.literal('previous'), z.string().regex(/^\d+[smhdwMy]$/)]).default('previous'),
+        period: z.union([z.literal('previous'), z.string().regex(PERIOD_PATTERN)]).default('previous'),
         overlay: z.boolean().default(true).describe('Rysuj serie okresu porównawczego (linia przerywana)'),
-        label: z.string().optional().describe('Opis okresu w legendzie i tabeli (domyślnie "poprzedni okres")'),
+        label: z.string().optional().describe('Opis okresu w legendzie i tabeli (domyślnie "poprzedni okres"); {period} - okres, np. "Q2 2026"'),
     }).strict(),
     z.object({
         years: z.number().int().min(1).max(MAX_COMPARISON_YEARS)
             .describe('Ten sam okres (te same daty) w tylu poprzednich latach, np. 3'),
         overlay: z.boolean().default(true).describe('Rysuj serie poprzednich lat (linie przerywane)'),
-        label: z.string().regex(/\{year\}/, '"label" musi zawierać {year}').default('{year}')
-            .describe('Opis okresu w legendzie i tabeli; {year} - rok, np. "wrzesień {year}"'),
+        label: z.string().regex(/\{(year|period)\}/, '"label" musi zawierać {year} albo {period}').default('{year}')
+            .describe('Opis okresu w legendzie i tabeli; {year} - rok, np. "wrzesień {year}", {period} - okres, np. "Q3 2025"'),
     }).strict(),
 ] as const;
-const COMPARE_DESCRIPTION = 'Porównanie z poprzednim okresem: "previous" (ta sama długość tuż przed), "1M", "7d", "1y" wstecz - '
+const COMPARE_DESCRIPTION = 'Porównanie z poprzednim okresem: "previous" (ta sama długość tuż przed), "1M", "1Q", "7d", "1y" wstecz - '
     + 'tabela dostaje kolumny ze średnią z okresu porównawczego i zmianą - albo { "years": 3 }: ten sam okres '
     + 'w poprzednich latach (wiersz tabeli na każdy rok).';
+
+const eventThreshold = z.object({
+    percent: z.number().positive().optional().describe('Zmiana o co najmniej tyle procent wartości sprzed zmiany, np. 10'),
+    value: z.number().positive().optional().describe('Zmiana o co najmniej tyle w jednostkach danych (np. GB dla decgbytes), np. 200'),
+    sigmas: z.number().positive().optional()
+        .describe('Zmiana co najmniej tyle razy większa od typowej zmiany między punktami serii (próg dopasowuje się do serii), np. 8'),
+}).strict().refine(t => t.percent !== undefined || t.value !== undefined || t.sigmas !== undefined, {
+    message: 'Podaj "percent", "value" lub "sigmas" (podane muszą być spełnione wszystkie)',
+});
+
+const eventRules = z.object({
+    rise: eventThreshold.optional().describe('Jak duże nagłe wzrosty wykrywać; bez tego pola wzrosty nie są wykrywane'),
+    fall: eventThreshold.optional().describe('Jak duże nagłe spadki wykrywać; bez tego pola spadki nie są wykrywane'),
+    window: z.string().regex(PERIOD_PATTERN, 'Okres, np. "6h", "1d"').default('1d')
+        .describe('Zmiana w takim czasie jest "nagła"; bliższe siebie skoki tej samej serii to jedno zdarzenie'),
+    series: z.array(z.string()).min(1).optional().describe('Tylko te serie (etykiety lub wzorce z *, np. "LPAR1*"); domyślnie wszystkie'),
+}).strict().refine(e => e.rise || e.fall, { message: 'Podaj "rise" lub "fall"' });
+const EVENTS_DESCRIPTION = 'Wykrywanie nagłych dużych wzrostów (rise) i spadków (fall): oznaczenia na wykresie, opisy pod tabelą, '
+    + 'zapis w events.json obok report.json (tam dopisuje się wyjaśnienia).';
 
 const reportChart = z.object({
     id: z.string().regex(/^[\w.-]+$/, 'Dozwolone znaki: litery, cyfry, "_", "-", "."')
@@ -123,6 +143,8 @@ const reportChart = z.object({
         .describe('Analizy nakładane na wykres, np. [{ "type": "trend", "forecast": "30d" }, { "type": "moving-average", "window": "24h" }]'),
     compare: z.union([z.literal(false), ...comparisonOptions]).optional()
         .describe(`${COMPARE_DESCRIPTION} Bez tego pola - "compare" raportu; false - bez porównania.`),
+    events: z.union([z.literal(false), eventRules]).optional()
+        .describe(`${EVENTS_DESCRIPTION} Bez tego pola - "events" raportu; false - bez wykrywania.`),
     attention: attention.optional(),
     width: z.number().int().min(300).max(4000).optional(),
     height: z.number().int().min(200).max(3000).optional(),
@@ -168,7 +190,7 @@ const reportForecast = z.object({
     unit: z.string().optional().describe('Jednostka Grafany, np. "decgbytes" (GB/TB/PB)'),
     database: z.string().optional(),
     timeRange: timeRange.default('5y').describe('Historia do analizy (domyślnie 5 lat dziennych pomiarów)'),
-    horizon: z.string().regex(/^\d+[dwMy]$/, 'Okres, np. "5y", "18M", "365d"').default('5y').describe('Horyzont prognozy'),
+    horizon: z.string().regex(/^\d+[dwMQy]$/, 'Okres, np. "5y", "18M", "365d"').default('5y').describe('Horyzont prognozy'),
     simulations: z.number().int().min(100).max(20000).default(2000).describe('Liczba ścieżek Monte Carlo na serię'),
     seed: z.number().int().default(20261020).describe('Ziarno losowania - ten sam raport z tymi samymi danymi daje te same liczby'),
     trendModel: z.enum(['auto', 'linear', 'theil-sen', 'loess', 'quantile']).default('auto')
@@ -211,6 +233,7 @@ export const reportFileSchema = z.object({
     template: z.string().default('template.html').describe('Szablon HTML (ścieżka względem katalogu raportu)'),
     timeRange: timeRange.default('7d'),
     compare: z.union(comparisonOptions).optional().describe(`Domyślne porównanie wszystkich wykresów raportu. ${COMPARE_DESCRIPTION}`),
+    events: eventRules.optional().describe(`Domyślne dla wszystkich wykresów raportu. ${EVENTS_DESCRIPTION}`),
     charts: z.array(reportChart).default([]),
     rankings: z.array(reportRanking).default([]).describe('Rankingi serii, np. najszybciej rosnące storage groupy'),
     forecasts: z.array(reportForecast).default([])
@@ -219,7 +242,8 @@ export const reportFileSchema = z.object({
         formats: z.array(z.enum(['html', 'pdf', 'package'])).default(['html'])
             .describe('Formaty zapisywanych plików: html (jeden plik), pdf, package (katalog index.html + css/ + img/ do edycji w przeglądarce)'),
         directory: z.string().optional().describe('Katalog wyników (domyślnie REPORTS_OUTPUT_PATH/{id}); wzorzec: {id}'),
-        fileName: z.string().default('{id}-{date}').describe('Nazwa pliku bez rozszerzenia; wzorce: {id} {date} {datetime}'),
+        fileName: z.string().default('{id}-{date}')
+            .describe('Nazwa pliku bez rozszerzenia; wzorce: {id} {date} {datetime} {period} (okres raportu: 2026-Q3, 2026-09, 2026)'),
         pdf: z.object({
             format: z.enum(['A4', 'A3', 'Letter']).default('A4'),
             landscape: z.boolean().default(false),
@@ -228,7 +252,7 @@ export const reportFileSchema = z.object({
     email: z.object({
         enabled: z.boolean().default(true).describe('Wysyłka e-mailem przy uruchomieniu'),
         recipients: z.array(z.string()).default([]),
-        subject: z.string().default('[RAPORT] {title} - {date}').describe('Wzorce: {title} {date} {attention} (" – wymaga uwagi: N" albo nic)'),
+        subject: z.string().default('[RAPORT] {title} - {date}').describe('Wzorce: {title} {date} {period} (okres raportu: Q3 2026, 09.2026, 2026) {attention} (" – wymaga uwagi: N" albo nic)'),
         attachPdf: z.boolean().default(true)
             .describe('Raport w PDF jako załącznik maila (domyślnie tak; PDF powstaje także wtedy, gdy nie ma go w output.formats)'),
         onlyIfAttention: z.boolean().default(false)
@@ -239,6 +263,36 @@ export const reportFileSchema = z.object({
 });
 
 export type ReportFile = z.infer<typeof reportFileSchema>;
+
+// --- Zdarzenia raportu: reports/<id>/events.json (dopisuje aplikacja, wyjaśnienia - użytkownik) ---
+
+const isEventTime = (time: string) => {
+    try {
+        return Number.isFinite(eventTime(time));
+    } catch {
+        return false;
+    }
+};
+
+const reportEvent = z.object({
+    id: z.string().optional().describe('Identyfikator (nadaje aplikacja; we wpisie ręcznym można pominąć)'),
+    chart: z.string().min(1).describe('Id wykresu z report.json'),
+    panel: z.string().optional().describe('Tytuł wykresu, gdy jedno id daje wiele wykresów (blueprint)'),
+    series: z.string().min(1).describe('Etykieta serii (jak w legendzie wykresu)'),
+    type: z.enum(['wzrost', 'spadek']),
+    time: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/, 'Oczekiwano "RRRR-MM-DD GG:MM"')
+        .refine(isEventTime, { message: 'Niepoprawna data' }).describe('Chwila zmiany (czas serwera), "RRRR-MM-DD GG:MM"'),
+    from: z.number().optional().describe('Wartość przed zmianą w jednostkach danych (uzupełnia aplikacja)'),
+    to: z.number().optional().describe('Wartość po zmianie w jednostkach danych (uzupełnia aplikacja)'),
+    summary: z.string().optional().describe('Zmiana w czytelnej postaci (uzupełnia aplikacja)'),
+    description: z.string().default('').describe('Wyjaśnienie pod tabelą raportu - dopisz tutaj, dlaczego wartość wzrosła / spadła (\\n = nowy wiersz)'),
+    exclude: z.boolean().default(false).describe('true - zdarzenie zostaje na wykresie, ale bez numeru i opisu pod tabelą'),
+}).strict();
+
+export const reportEventsFileSchema = z.object({
+    $schema: z.string().optional(),
+    events: z.array(reportEvent).default([]),
+}).strict();
 
 // --- Blueprinty: blueprints/<nazwa>.json ---
 

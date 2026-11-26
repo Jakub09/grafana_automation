@@ -19,7 +19,7 @@ import { computeRanking } from '../src/domain/reporting/ranking';
 import { ComparedPeriod, RenderedChart } from '../src/application/charting/chart.service';
 import { conclusions, detailTables, ForecastFormatter, forecastChart, SeriesForecast, sortByRisk, summaryTable } from '../src/application/reporting/forecast-report';
 import {
-    attentionHtml, chartImageHtml, forecastSeriesHtml, noDataHtml, notesHtml, rankingTable, sectionHeadingHtml, statsTableHtml, tableHtml, titledTableHtml,
+    attentionHtml, chartImageHtml, ChartEventRow, eventsTable, eventSummary, forecastSeriesHtml, noDataHtml, notesHtml, rankingTable, sectionHeadingHtml, statsTableHtml, tableHtml, titledTableHtml,
 } from '../src/application/reporting/report-html';
 import { CanvasChartRenderer } from '../src/infrastructure/charting/canvas.renderer';
 
@@ -69,6 +69,36 @@ function statsSample(): RenderedChart {
     };
 }
 
+/** Nagłe zmiany: opisana, bez wyjaśnienia i wykluczona (tylko na wykresie) */
+function eventsSample(): { rendered: RenderedChart; rows: ChartEventRow[] } {
+    const rendered = statsSample();
+    const chart = new Chart({ title: 'Nagłe wzrosty i spadki', yLabel: 'Zajętość', baseUnits: 'GB', xRange: { from: NOW - 29 * DAY_MS, to: NOW }, yMin: 0 });
+    const jumps = [[8, 420], [20, -380]];
+    const points = SERIES[0].points.map((p, i) => ({ ...p, value: p.value + jumps.reduce((sum, [at, by]) => sum + (i >= at ? by : 0), 0) }));
+    const other = SERIES[2].points.map((p, i) => ({ ...p, value: p.value + (i >= 14 && i < 17 ? 300 : 0) }));
+    chart.addSeries(SERIES[0].label, points);
+    chart.addSeries(SERIES[2].label, other);
+    const row = (label: string, source: DataPoint[], at: number, number: number | null, description: string): ChartEventRow => {
+        const from = source[at - 1].value, to = source[at].value;
+        const direction = to > from ? 'rise' as const : 'fall' as const;
+        chart.addEvent({ timestamp: source[at].timestamp, value: to, axis: 'left', direction, number });
+        return {
+            direction, timestamp: source[at].timestamp, value: to, number, unit: 'decgbytes',
+            event: {
+                id: `probka-${label}-${at}`, chart: 'sg', series: label, type: direction === 'rise' ? 'wzrost' : 'spadek', time: '2026-11-01 00:00',
+                from, to, summary: eventSummary(from, to, 'decgbytes'), description, exclude: number === null,
+            },
+        };
+    };
+    const rows = [
+        row(SERIES[0].label, points, 8, 1, 'Migracja danych z LPAR3 (zmiana CHG-000123). Stare kopie zostaną usunięte po odbiorze przez zespół aplikacyjny.'),
+        row(SERIES[2].label, other, 14, null, ''),
+        row(SERIES[2].label, other, 17, null, ''),
+        row(SERIES[0].label, points, 20, 2, ''),
+    ];
+    return { rendered: { ...rendered, chart }, rows };
+}
+
 const ATTENTION: AttentionItem[] = [
     { source: 'LPAR1 / LPAR2 - zajętość', series: 'LPAR1 / SG2', message: 'ostatnia wartość 1,82 TB powyżej 1,76 TB' },
     { source: 'Najszybciej rosnące storage groupy', series: 'LPAR1 / SG1', message: 'wg trendu osiągnie 2 TB ok. 29.11.2026 (za 5 dni)' },
@@ -116,6 +146,11 @@ async function buildSamples(): Promise<Sample[]> {
     const ranking = (metric: 'rate' | 'last', threshold?: number) => tableHtml(
         rankingTable(computeRanking(SERIES, { metric, order: 'desc', limit: 10, threshold, now: NOW }), metric, gb, threshold), 2);
 
+    const events = eventsSample();
+    await renderer.render(events.rendered.chart, path.join(OUT, 'img/zdarzenia.png'));
+    const eventsImg = chartImageHtml('img/zdarzenia.png', events.rendered.chart.title);
+    const eventsHtml = titledTableHtml(eventsTable(events.rows, events.rendered)!);
+
     const f = new ForecastFormatter('decgbytes', HORIZON);
     const items = forecastItems();
     const top = items[0];
@@ -141,6 +176,8 @@ async function buildSamples(): Promise<Sample[]> {
         { name: 'Tabela statystyk', html: statsTableHtml(stats) },
         { name: 'Tabela statystyk z porównaniem okresów', html: statsTableHtml(compared) },
         { name: 'Tabela porównania z poprzednimi latami', html: statsTableHtml(years) },
+        { name: 'Wykres z nagłymi wzrostami i spadkami', html: eventsImg },
+        { name: 'Tabela wyjaśnień wzrostów i spadków', html: eventsHtml },
         { name: 'Ranking', html: ranking('last') },
         { name: 'Ranking z progiem', html: ranking('rate', THRESHOLD) },
         { name: 'Prognoza - tabela zbiorcza', html: summary },
@@ -158,6 +195,7 @@ async function buildSamples(): Promise<Sample[]> {
         ATTENTION: new RawHtml(attentionHtml(ATTENTION)),
         CHARTS: new RawHtml([
             sectionHeadingHtml(stats.chart.title, PERIOD), chartImg, notes, statsTableHtml(compared),
+            sectionHeadingHtml(events.rendered.chart.title, PERIOD), eventsImg, eventsHtml,
             sectionHeadingHtml('Seria bez danych', PERIOD), noDataHtml('Seria bez danych'),
         ].join('')),
         RANKINGS: new RawHtml([

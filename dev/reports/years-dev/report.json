@@ -5,6 +5,7 @@
   "template": "template.html",
   "timeRange": "90d",
   "compare": { "years": 3 },
+  "events": { "rise": { "value": 250 }, "fall": { "percent": 3, "value": 150 }, "window": "1d" },
   "charts": [
     {
       "id": "sg",

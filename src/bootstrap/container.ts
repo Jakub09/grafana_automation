@@ -17,6 +17,7 @@ import { FilesystemReportWriter } from '../infrastructure/files/filesystem-repor
 import { CanvasPdfRenderer } from '../infrastructure/files/canvas-pdf.renderer';
 import { GrafanaDatasourceResolver } from '../infrastructure/grafana/grafana-datasource.resolver';
 import { JsonBlueprintRepository } from '../infrastructure/files/json-blueprint.repository';
+import { JsonReportEventRepository } from '../infrastructure/files/json-report-event.repository';
 import { JsonReportDefinitionRepository } from '../infrastructure/files/json-report-definition.repository';
 import { GrafanaDashboardMapper } from '../infrastructure/grafana/dashboard.mapper';
 import { GrafanaAlertRuleRepository } from '../infrastructure/grafana/grafana-alert-rule.repository';
@@ -67,6 +68,7 @@ export async function createContainer(config: AppConfig) {
             outputPath: config.paths.reportsOutput,
             cpuLimitPercent: config.reports.cpuLimitPercent,
             maxConcurrent: config.reports.maxConcurrent,
+            events: new JsonReportEventRepository(config.paths.reports, config.paths.schemas),
             stylesheets: new Stylesheets(templates, styler, config.paths.reportCss ?? undefined),
             history: config.reports.cachePath ? {
                 // plik otwierany przy pierwszym użyciu (raport z prognozą)

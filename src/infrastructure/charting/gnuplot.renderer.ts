@@ -1,5 +1,5 @@
 import { ChartRenderer } from '../../application/ports';
-import { Chart, ChartSeries, timeAxisFormat } from '../../domain/charting/chart';
+import { Chart, ChartSeries, EVENT_COLORS, timeAxisFormat } from '../../domain/charting/chart';
 import { formatDataTimestamp } from '../../shared/time-format';
 import { GnuplotWrapper } from './gnuplot.wrapper';
 
@@ -72,6 +72,19 @@ export class GnuplotChartRenderer implements ChartRenderer {
                 return [
                     `set arrow ${i + 1} from "${t}", graph 0 to "${t}", graph 1 nohead front dt 2 lw 1.5 lc rgb "${m.color}"`,
                     `set label ${i + 1} ${q(m.label)} at "${t}", graph ${(0.96 - i * 0.05).toFixed(2)} ${align} front tc rgb "${m.color}" font ",10"`,
+                ];
+            }),
+            ...chart.events.flatMap((e, i) => {
+                const t = formatDataTimestamp(new Date(e.timestamp));
+                const excluded = e.number === null;
+                const color = excluded ? EVENT_COLORS.excluded : EVENT_COLORS[e.direction];
+                const y = e.axis === 'right' ? `second ${e.value * chart.rightScale}` : `first ${e.value / divider}`;
+                // typy punktów gnuplot: 8 / 9 - trójkąt w górę pusty / pełny, 10 / 11 - w dół
+                const point = (e.direction === 'rise' ? 8 : 10) + (excluded ? 0 : 1);
+                return [
+                    ...(excluded ? [] : [`set arrow ${1001 + i} from "${t}", graph 0 to "${t}", graph 1 nohead front dt 3 lw 1 lc rgb "${color}"`]),
+                    `set label ${1001 + i} ${q(excluded ? '' : String(e.number))} at first "${t}", ${y} front point pt ${point} ps ${excluded ? 1 : 1.4} `
+                        + `lc rgb "${color}" left offset 0.8,0.6 tc rgb "${color}" font ",12"`,
                 ];
             }),
             `set border ${chart.hasRightAxis ? 11 : 3} lc rgb "#9CA3AF"`,

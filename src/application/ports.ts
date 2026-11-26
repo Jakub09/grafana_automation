@@ -1,6 +1,7 @@
 import { PlannedDashboard } from '../domain/provisioning/provisioning-planner';
 import { Chart } from '../domain/charting/chart';
 import { EmailMessage } from '../domain/notification/email-message';
+import { StoredEvent } from '../domain/reporting/events';
 import { ReportFormat } from '../domain/reporting/report-definition';
 
 /** Silnik rysujący wykres do pliku */
@@ -70,6 +71,12 @@ export interface ReportTable {
     textColumns?: number;
     /** Wiersze w grupach: pierwszy wiersz grupy jest wyróżniony, kolejne mają pustą pierwszą komórkę (np. poprzednie lata) */
     grouped?: boolean;
+    /** Kolumna dłuższego opisu: do lewej, z zawijaniem (np. wyjaśnienia zdarzeń) */
+    descriptionColumn?: number;
+}
+
+export interface TitledTable extends ReportTable {
+    title: string;
 }
 
 export interface ReportDocumentSection {
@@ -81,6 +88,8 @@ export interface ReportDocumentSection {
     chart: Chart | null;
     notes: readonly string[];
     table: ReportTable | null;
+    /** Nagłe wzrosty i spadki na wykresie z wyjaśnieniami - pod tabelą */
+    events?: TitledTable;
 }
 
 export interface ReportWriteRequest {
@@ -95,6 +104,18 @@ export interface ReportWriteRequest {
     /** Wymagany przy formacie "package" */
     package?: ReportPackage;
     pdf: { format: 'A4' | 'A3' | 'Letter'; landscape: boolean };
+}
+
+/** Zdarzenia raportu (nagłe wzrosty i spadki) z wyjaśnieniami użytkownika: events.json obok report.json */
+export interface ReportEventRepository {
+    /** @throws gdy plik istnieje, ale jest niepoprawny */
+    load(reportId: string): Promise<StoredEvent[]>;
+    /**
+     * Zmiana na podstawie aktualnej treści pliku (edycja użytkownika w trakcie raportu nie ginie); bez zapisu, gdy nic
+     * się nie zmieniło. Zwraca ścieżkę pliku.
+     * @throws gdy plik jest niepoprawny (nie jest wtedy nadpisywany) albo nie da się go zapisać
+     */
+    update(reportId: string, change: (current: StoredEvent[]) => StoredEvent[]): Promise<string>;
 }
 
 /** Zapis raportu do plików HTML / PDF */

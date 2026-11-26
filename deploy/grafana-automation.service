@@ -24,7 +24,7 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/opt/grafana-automation/logs /opt/grafana-automation/plots /opt/grafana-automation/reports-output
+ReadWritePaths=/opt/grafana-automation/logs /opt/grafana-automation/data /opt/grafana-automation/reports /opt/grafana-automation/plots /opt/grafana-automation/reports-output
 
 [Install]
 WantedBy=multi-user.target

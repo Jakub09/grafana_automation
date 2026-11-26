@@ -16,7 +16,7 @@ export const forecastAnalysis = defineAnalysis({
     type: 'forecast',
     description: 'Prognoza: linie kwantyli przyszłych wartości (Monte Carlo z trendem, skokami EVT i zmianami tempa)',
     options: {
-        horizon: z.string().regex(/^\d+[dwMy]$/, 'Okres, np. "90d", "1y", "5y"').default('1y').describe('Horyzont prognozy'),
+        horizon: z.string().regex(/^\d+[dwMQy]$/, 'Okres, np. "90d", "1y", "5y"').default('1y').describe('Horyzont prognozy'),
         quantiles: z.array(z.enum(QUANTILES)).min(1).default(['p50', 'p95'])
             .describe('Linie kwantyli: p05, p50 (mediana), p95, p99'),
         simulations: z.number().int().min(100).max(10000).default(1000).describe('Liczba scenariuszy Monte Carlo'),

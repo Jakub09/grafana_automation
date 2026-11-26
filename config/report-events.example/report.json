@@ -1,0 +1,57 @@
+{
+  "$schema": "../../schemas/report.schema.json",
+  "title": "Przykład: wykrywanie nagłych wzrostów i spadków",
+  "description": "Skopiuj sekcję \"events\" do swojego reports/<id>/report.json (na poziomie raportu albo wykresu).",
+  "template": "template.html",
+  "timeRange": "90d",
+  "events": {
+    "rise": { "percent": 10, "value": 200 },
+    "fall": { "percent": 5 },
+    "window": "1d"
+  },
+  "charts": [
+    {
+      "id": "sg",
+      "title": "Storage groupy - ustawienia raportu: wzrost o 10% i 200 GB albo spadek o 5% w ciągu doby",
+      "unit": "decgbytes",
+      "interval": "1d",
+      "queries": [
+        {
+          "alias": "$tag_LPAR / $tag_SGN",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval), \"LPAR\", \"SGN\" fill(none)"
+        }
+      ]
+    },
+    {
+      "id": "sg-auto",
+      "title": "Własne ustawienia wykresu: tylko wzrosty LPAR1, próg dopasowany do serii (8 x typowa zmiana, nie mniej niż 50 GB)",
+      "unit": "decgbytes",
+      "interval": "1d",
+      "events": {
+        "rise": { "sigmas": 8, "value": 50 },
+        "window": "2d",
+        "series": ["LPAR1*"]
+      },
+      "queries": [
+        {
+          "alias": "$tag_LPAR / $tag_SGN",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval), \"LPAR\", \"SGN\" fill(none)"
+        }
+      ]
+    },
+    {
+      "id": "sg-bez",
+      "title": "Wykres bez wykrywania",
+      "unit": "decgbytes",
+      "interval": "1d",
+      "events": false,
+      "queries": [
+        {
+          "alias": "$tag_LPAR / $tag_SGN",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval), \"LPAR\", \"SGN\" fill(none)"
+        }
+      ]
+    }
+  ],
+  "email": { "enabled": false }
+}

@@ -83,6 +83,7 @@ W VS Code plik `report.json` ma podpowiedzi kluczy, opisy i walidację (pole `"$
 | `template` | `template.html` | szablon HTML, ścieżka względem katalogu raportu (np. `../wspolny/template.html`) |
 | `timeRange` | `"7d"` | domyślny zakres dat wszystkich wykresów |
 | `compare` | – | domyślne porównanie wszystkich wykresów, np. `{ "years": 3 }` ([niżej](#porównanie-z-tym-samym-okresem-w-poprzednich-latach)) |
+| `events` | – | wykrywanie nagłych wzrostów i spadków na wszystkich wykresach ([niżej](#nagłe-wzrosty-i-spadki-z-wyjaśnieniami)) |
 | `charts` | `[]` | lista wykresów (raport musi mieć wykres albo ranking) |
 | `rankings` | `[]` | rankingi serii, np. najszybciej rosnące SG ([niżej](#rankingi-najszybciej-rosnące-serie)) |
 | `forecasts` | `[]` | prognozy największej zajętości na lata naprzód ([niżej](#prognoza-największej-zajętości-na-5-lat)) |
@@ -105,6 +106,7 @@ W VS Code plik `report.json` ma podpowiedzi kluczy, opisy i walidację (pole `"$
 | `database` | baza InfluxDB, gdy inna niż `INFLUXDB_DATABASE` |
 | `analyses` | analizy nakładane na wykres: trend, średnia krocząca, linia progu ([niżej](#analizy-trend-średnia-krocząca-próg)) |
 | `compare` | porównanie z poprzednim okresem ([niżej](#porównanie-z-poprzednim-okresem)) albo z poprzednimi latami ([niżej](#porównanie-z-tym-samym-okresem-w-poprzednich-latach)); bez tego pola obowiązuje `compare` raportu, `false` je wyłącza |
+| `events` | wykrywanie nagłych wzrostów i spadków ([niżej](#nagłe-wzrosty-i-spadki-z-wyjaśnieniami)); bez tego pola obowiązuje `events` raportu, `false` je wyłącza |
 | `attention` | warunki „wymaga uwagi” ([niżej](#wymaga-uwagi-i-sekcje-warunkowe)) |
 | `width`, `height` | rozmiar wykresu w pikselach (domyślnie 1200 × 600) |
 
@@ -239,9 +241,9 @@ Te same zapytania są wykonywane drugi raz dla okresu porównawczego. Wynik:
 
 | Wartość `compare` | Okres porównawczy |
 |---|---|
-| `"previous"` | tej samej długości tuż przed (raport 7 dni → 7 dni wcześniej) |
-| `"1M"`, `"7d"`, `"1y"` | przesunięcie kalendarzowe; cały wrzesień z `"1M"` → cały sierpień, z `"1y"` → wrzesień rok wcześniej |
-| `{ "period": "1M", "overlay": false, "label": "sierpień" }` | pełna forma: `overlay: false` daje tylko kolumny w tabeli, bez serii na wykresie; `label` to opis w legendzie i tabeli |
+| `"previous"` | tej samej długości tuż przed (raport 7 dni → 7 dni wcześniej); dla miesięcy i kwartałów, które mają różną długość, użyj `"1M"` / `"1Q"` |
+| `"1M"`, `"1Q"`, `"7d"`, `"1y"` | przesunięcie kalendarzowe; cały wrzesień z `"1M"` → cały sierpień, z `"1y"` → wrzesień rok wcześniej |
+| `{ "period": "1M", "overlay": false, "label": "sierpień" }` | pełna forma: `overlay: false` daje tylko kolumny w tabeli, bez serii na wykresie; `label` to opis w legendzie i tabeli, `{period}` w nim to okres porównawczy (np. `Q2 2026`) |
 
 ## Porównanie z tym samym okresem w poprzednich latach
 
@@ -259,7 +261,7 @@ Te same zapytania są wykonywane drugi raz dla okresu porównawczego. Wynik:
 |---|---|---|
 | `years` | – (wymagany) | ile poprzednich lat (1-10) |
 | `overlay` | `true` | rysuj poprzednie lata na wykresie (linie przerywane); `false` - tylko tabela |
-| `label` | `"{year}"` | opis okresu w legendzie i tabeli, musi zawierać `{year}`; zakres na przełomie roku to np. `2025/2026` |
+| `label` | `"{year}"` | opis okresu w legendzie i tabeli, musi zawierać `{year}` (zakres na przełomie roku to np. `2025/2026`) albo `{period}` (np. `Q3 2025`, `09.2025`) |
 
 - **Wykres:** poprzednie lata leżą na osi bieżącego okresu, dzień pod dniem (te same daty, także w latach przestępnych;
   29 lutego bez odpowiednika jest pomijany). Przy jednej serii każdy rok ma własny kolor, przy kilku - jaśniejszy
@@ -272,6 +274,74 @@ Te same zapytania są wykonywane drugi raz dla okresu porównawczego. Wynik:
   Z `"to": "now/M"` niepełny miesiąc byłby porównany z całym.
 - Każdy rok to dodatkowy komplet zapytań wykresu do InfluxDB.
 - Działa też dla wykresów z panelu Grafany i z blueprintu. Przykład: `dev/reports/years-dev`.
+
+## Nagłe wzrosty i spadki z wyjaśnieniami
+
+Aplikacja wykrywa na wykresach duże nagłe zmiany, oznacza je i zapisuje w **`events.json`** obok `report.json`.
+Tam dopisujesz, skąd się wzięły; wyjaśnienia pojawiają się pod tabelą statystyk (HTML, mail, PDF).
+Gotowy przykład obu plików: `config/report-events.example/` (jest też w archiwum jednoplikowym).
+
+### 1. Jakie zmiany wykrywać (`report.json`)
+
+```jsonc
+"events": {                                  // na poziomie raportu albo wykresu ("events": false - bez wykrywania)
+  "rise": { "percent": 10, "value": 200 },   // wzrost o co najmniej 10% ORAZ 200 GB
+  "fall": { "percent": 5 },                  // spadek o co najmniej 5%
+  "window": "1d",                            // w ciągu doby
+  "series": ["LPAR1*"]                       // tylko te serie
+}
+```
+
+| Klucz | Domyślnie | Znaczenie |
+|---|---|---|
+| `rise`, `fall` | – (co najmniej jedno) | progi wzrostów / spadków; bez pola dany kierunek nie jest wykrywany |
+| `rise.percent` | – | zmiana o co najmniej tyle procent wartości sprzed zmiany |
+| `rise.value` | – | zmiana o co najmniej tyle w jednostkach danych (np. GB dla `decgbytes`) |
+| `rise.sigmas` | – | zmiana tyle razy większa od typowej zmiany między punktami serii; próg sam dopasowuje się do serii |
+| `window` | `"1d"` | w jakim czasie zmiana jest „nagła”; skoki tej samej serii bliżej siebie to jedno zdarzenie |
+| `series` | wszystkie | etykiety serii albo wzorce z `*` |
+
+Podane progi muszą być spełnione **wszystkie**. Skok po przerwie w danych (dłuższej niż `window` i 3 typowe odstępy
+punktów) nie jest zdarzeniem. Serie porównawcze (`compare`) i analizy nie są przeszukiwane.
+
+### 2. Wykrycie
+
+Zdarzenia zapisuje każde `report run`. Żeby opisać je przed wysyłką, uruchom samo wykrywanie:
+
+```bash
+ga report events sg-report                 # wykrywa, zapisuje i wypisuje listę (nowe / bez wyjaśnienia / opisane / wykluczone)
+ga report events sg-report --dry-run       # tylko lista
+ga report events sg-report --from 2026-10-01 --to 2026-10-31
+```
+
+### 3. Wyjaśnienia i wykluczenia (`events.json`)
+
+Zmieniasz tylko dwa pola (VS Code podpowiada je ze schematu):
+
+```jsonc
+{ "id": "gb-20261103-wzrost-a1b2c3", "chart": "gb", "series": "USED.GB", "type": "wzrost", "time": "2026-11-03 01:00",
+  "from": 9100, "to": 10290, "summary": "8,89 TB → 10,05 TB (+13,1%)",
+  "description": "Migracja danych z LPAR3 (CHG-000123)",   // wyjaśnienie pod tabelą; \n = nowy wiersz
+  "exclude": false }                                       // true = zostaje na wykresie, ale bez numeru i opisu
+```
+
+| Stan | Na wykresie | Pod tabelą |
+|---|---|---|
+| nowe, bez wyjaśnienia | trójkąt z numerem i pionowa linia | wiersz z „–” |
+| z wyjaśnieniem | trójkąt z numerem i pionowa linia | wiersz z wyjaśnieniem |
+| `"exclude": true` | mały pusty trójkąt, bez numeru i linii | nic |
+
+- Kolejne raporty rozpoznają zapisane zdarzenie po wykresie, serii, kierunku i czasie (z tolerancją `window`, co najmniej
+  2 odstępy punktów) i odświeżają tylko liczby. Opis, wykluczenie, `id` i `time` zostają.
+- Po zmianie progów z okresu raportu znikają zdarzenia, których nie opisano ani nie wykluczono. **Opisane zostają**
+  w pliku i na wykresie, nawet gdy progi już ich nie łapią.
+- Zdarzenie można dopisać ręcznie (`chart`, `series`, `type`, `time`, `description`); `id` nada aplikacja.
+- Plik jest zapisywany dopiero na końcu raportu na podstawie aktualnej treści, więc wyjaśnienie dopisane w trakcie nie ginie.
+  Uszkodzony plik nie jest nadpisywany: raport powstaje bez wyjaśnień, błąd jest w logu i w `report validate`.
+- `events.json` powstaje i jest edytowany **na serwerze**: nie ma go w gicie ani w archiwum (`--force` go nie nadpisze).
+  Warto objąć go kopią zapasową. Użytkownik aplikacji musi móc pisać w `reports/`
+  (usługa systemd: `ReadWritePaths`, [instalacja.md](instalacja.md)).
+- `GET /api/reports/:id/render` i `report run --dry-run` nie zapisują zdarzeń.
 
 ## Rankingi: najszybciej rosnące serie
 
@@ -478,15 +548,40 @@ Zapis jest taki jak w polu czasu Grafany:
 | `{ "from": "now-1w/w", "to": "now-1w/w" }` | poprzedni tydzień kalendarzowy |
 | `{ "from": "now/M" }` | od początku bieżącego miesiąca |
 | `{ "from": "now-1M/M", "to": "now-1M/M" }` | **poprzedni miesiąc kalendarzowy** (np. 01.09 00:00 – 30.09 23:59) |
+| `{ "from": "now-1Q/Q", "to": "now-1Q/Q" }` | **poprzedni kwartał kalendarzowy** (np. 01.07 00:00 – 30.09 23:59), niezależnie od dnia uruchomienia |
+| `{ "from": "now/Q" }` | od początku bieżącego kwartału do teraz |
+| `{ "from": "now-4Q/Q", "to": "now-1Q/Q" }` | cztery ostatnie pełne kwartały |
 | `{ "from": "now-1y/y", "to": "now-1y/y" }` | poprzedni rok |
 | `{ "from": "2026-09-01", "to": "2026-09-30" }` | daty bezwzględne; data bez godziny w `to` = do końca dnia |
 | `{ "from": "2026-09-01 08:00", "to": "2026-09-01 16:00" }` | z godzinami |
 
-Jednostki: `s` `m` `h` `d` `w` `M` (miesiąc) `y`. Po `/` następuje zaokrąglenie: w `from` do początku okresu,
+Jednostki: `s` `m` `h` `d` `w` `M` (miesiąc) `Q` (kwartał kalendarzowy) `y`. Po `/` następuje zaokrąglenie: w `from` do początku okresu,
 w `to` do jego końca. Godziny liczą się w strefie czasowej serwera (`TZ`).
 
 Zakres raportu można nadpisać przy uruchomieniu (`--from/--to` w CLI, `from/to` w API). Nadpisanie obejmuje wtedy
 **wszystkie** wykresy.
+
+### Raport kwartalny
+
+Gotowy raport: `reports/quarterly-storage` (kwartał rok do roku, kwartał do kwartału, trend z czterech kwartałów, ranking).
+Kwartały są kalendarzowe (Q1 = styczeń–marzec). Zapytania i LPAR dopasuj do swoich danych.
+
+```jsonc
+"timeRange": { "from": "now-1Q/Q", "to": "now-1Q/Q" },
+"compare": { "years": 2, "label": "{period}" },        // Q3 2026 z Q3 2025 i Q3 2024; kwartał wcześniej: "1Q"
+"output": { "fileName": "{id}-{period}" },             // quarterly-storage-2026-Q3.pdf
+"email": { "subject": "[RAPORT KWARTALNY] {title} - {period}" }
+```
+
+Kwartał archiwalny (albo dowolny raport za kwartał):
+
+```bash
+ga report run quarterly-storage --quarter 2026Q2 --no-email
+```
+
+`--quarter` zmienia tylko zakres raportu. Wykresy i rankingi z własnym `timeRange` (np. trend roczny) są liczone tak, jak przy
+uruchomieniu zaraz po tym kwartale, więc trend nadal obejmuje rok. `--from/--to` nadpisuje zakres wszystkich wykresów.
+Kwartał, który jeszcze trwa, kończy się w chwili uruchomienia. Prognozy (`forecasts`) są zawsze liczone od dziś.
 
 ## Pliki wynikowe (`output`)
 
@@ -494,7 +589,7 @@ Zakres raportu można nadpisać przy uruchomieniu (`--from/--to` w CLI, `from/to
 |---|---|---|
 | `formats` | `["html"]` | `"html"`, `"pdf"`, `"package"` (dowolne połączenie); `[]` = bez plików (np. tylko e-mail) |
 | `directory` | `REPORTS_OUTPUT_PATH/{id}` | katalog; wzorzec `{id}` |
-| `fileName` | `{id}-{date}` | nazwa bez rozszerzenia; wzorce `{id}`, `{date}` (2026-10-14), `{datetime}` (20261014-070000) |
+| `fileName` | `{id}-{date}` | nazwa bez rozszerzenia; wzorce `{id}`, `{date}` (2026-10-14), `{datetime}` (20261014-070000), `{period}` (okres raportu: `2026-Q3`, `2026-09`, `2026`, inne zakresy `2026-10-01_2026-11-25`) |
 | `pdf.format` | `A4` | `A4`, `A3`, `Letter` |
 | `pdf.landscape` | `false` | orientacja pozioma |
 
@@ -517,7 +612,8 @@ Zakres raportu można nadpisać przy uruchomieniu (`--from/--to` w CLI, `from/to
   ga report run weekly-storage --format package --no-email --output /tmp/wyglad
   # -> /tmp/wyglad/weekly-storage-2026-11-03/index.html
   ```
-- Pliki o tej samej nazwie są nadpisywane. Żeby trzymać historię, użyj `{date}` lub `{datetime}` w `fileName`.
+- Pliki o tej samej nazwie są nadpisywane. Żeby trzymać historię, użyj `{date}`, `{datetime}` albo `{period}` w `fileName`. Z `{period}` ponowne
+  wygenerowanie tego samego okresu zastępuje plik, a różne okresy nigdy się nie nadpisują.
 
 ## E-mail (`email`)
 
@@ -525,7 +621,7 @@ Zakres raportu można nadpisać przy uruchomieniu (`--from/--to` w CLI, `from/to
 |---|---|---|
 | `enabled` | `true` | czy `report run` wysyła mail (CLI: `--no-email` / `--email` zmieniają to jednorazowo) |
 | `recipients` | `[]` | odbiorcy |
-| `subject` | `[RAPORT] {title} - {date}` | temat; wzorce `{title}`, `{date}`, `{attention}` (` – wymaga uwagi: 3` albo nic) |
+| `subject` | `[RAPORT] {title} - {date}` | temat; wzorce `{title}`, `{date}`, `{period}` (okres raportu: `Q3 2026`, `09.2026`, `2026` albo daty), `{attention}` (` – wymaga uwagi: 3` albo nic) |
 | `attachPdf` | `true` | raport w PDF jako załącznik maila (PDF powstaje także wtedy, gdy nie ma go w `formats`); `false` - sam mail z wykresami w treści |
 | `onlyIfAttention` | `false` | wyślij tylko, gdy są pozycje „wymaga uwagi” |
 
@@ -540,9 +636,11 @@ Szablon to zwykły HTML ze znacznikami w podwójnych klamrach:
 |---|---|
 | `{{REPORT_TITLE}}`, `{{REPORT_DESCRIPTION}}` | tytuł i opis z definicji |
 | `{{GENERATED_AT}}` | datę wygenerowania |
+| `{{PERIOD}}` | okres raportu: `Q3 2026`, `09.2026`, `2026`, a dla innych zakresów daty |
 | `{{PERIOD_FROM}}`, `{{PERIOD_TO}}` | zakres raportu |
 | `{{CHART:id}}` | wykres |
 | `{{TABLE:id}}` | tabelę serii: ostatnia, min, max, średnia (w jednostce wykresu) |
+| `{{EVENTS:id}}` | tabelę wyjaśnień nagłych wzrostów i spadków; bez tego znacznika jest pod `{{TABLE:id}}` |
 | `{{TITLE:id}}`, `{{PERIOD:id}}` | tytuł i zakres wykresu |
 | `{{NOTES:id}}` | notatki analiz (np. tempo trendu, data osiągnięcia progu) |
 | `{{CHARTS}}` | wszystkie wykresy po kolei (tytuł, zakres, wykres, notatki, tabela); najprostszy szablon |
@@ -576,6 +674,7 @@ Tabele są wyśrodkowane i zajmują całą szerokość treści. Klasy, którymi 
 | `.ga-th`, `.ga-td`, `.ga-text` | komórki nagłówka i treści; `.ga-text` - kolumna tekstowa |
 | `.ga-tr-alt` | co drugi wiersz |
 | `.ga-group` | pierwszy wiersz grupy: bieżący okres w porównaniu z poprzednimi latami (te tabele nie mają `.ga-tr-alt`) |
+| `.ga-events`, `.ga-desc` | tabela wyjaśnień wzrostów i spadków, kolumna wyjaśnienia |
 | `.ga-sorted` | kolumna, według której ułożony jest ranking |
 | `.ga-num` | liczba lub data (bez łamania wiersza) |
 | `.ga-up`, `.ga-down` | zmiana ze znakiem `+` / `−` (wzrost / spadek) |
@@ -613,6 +712,7 @@ TZ=Europe/Warsaw
 APP=/opt/grafana-automation
 0 7 * * 1   cd $APP && /usr/bin/node --env-file=.env dist/cli.js report run weekly-storage  >> logs/cron.log 2>&1
 0 6 1 * *   cd $APP && /usr/bin/node --env-file=.env dist/cli.js report run monthly-storage >> logs/cron.log 2>&1
+30 6 1 1,4,7,10 *  cd $APP && /usr/bin/node --env-file=.env dist/cli.js report run quarterly-storage >> logs/cron.log 2>&1
 ```
 
 Zakres w definicji jest względny (`now-1M/M`), więc ten sam wpis co miesiąc daje raport za poprzedni miesiąc.

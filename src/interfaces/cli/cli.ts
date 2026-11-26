@@ -3,6 +3,8 @@ import readline from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { createContainer, Container } from '../../bootstrap/container';
 import { parseRecipients } from '../../domain/notification/email-message';
+import { ReportEventsResult } from '../../application/reporting/report.service';
+import { eventStatus } from '../../domain/reporting/events';
 import { REPORT_FORMATS, ReportFormat } from '../../domain/reporting/report-definition';
 import { parseDurationMs, TimeRangeSpec } from '../../domain/shared/time-range';
 import { AppConfig, describeConfig, loadConfig } from '../../infrastructure/config/app.config';
@@ -27,6 +29,8 @@ RAPORTY (konfiguracja: REPORTS_PATH/<id>/report.json + szablon HTML)
       --output <katalog>              katalog wyników (nadpisuje output.directory)
       --from <czas> [--to <czas>]     zakres wszystkich wykresów, np. --from 2026-09-01 --to 2026-09-30
                                       albo --from now-1M/M --to now-1M/M (poprzedni miesiąc)
+      --quarter 2026Q3                raport za kwartał kalendarzowy; wykresy z własnym zakresem (np. trend roczny)
+                                      liczone jak przy uruchomieniu zaraz po kwartale
       --no-email                      bez wysyłki (alias: --dry-run)
       --email                         wyślij, nawet gdy email.enabled = false
       --recipients a@x,b@x            nadpisuje odbiorców
@@ -36,6 +40,12 @@ RAPORTY (konfiguracja: REPORTS_PATH/<id>/report.json + szablon HTML)
                                       zapytania do InfluxDB bez kolejki i odstępów (INFLUXDB_MAX_CONCURRENT_QUERIES,
                                       INFLUXDB_QUERY_INTERVAL_MS) - najszybciej, ale najmocniej obciąża serwer i bazę
       --no-cache                      bez pamięci podręcznej: cała historia prognoz z InfluxDB (plik nie jest zmieniany)
+
+  report events <id> [opcje]          wykrywa nagłe wzrosty i spadki (ustawienie "events" w report.json) bez generowania raportu,
+                                      zapisuje je w events.json obok report.json i wypisuje listę - do dopisania
+                                      wyjaśnień ("description") albo wykluczenia z opisów ("exclude": true)
+      --from <czas> [--to <czas>]     zakres jak w "report run" (albo --quarter 2026Q3)
+      --dry-run                       tylko lista, bez zapisu
 
 SCHEMATY / PROVISIONING (konfiguracja: BLUEPRINTS_PATH/<nazwa>.json - jeden plik na schemat danych)
   provision measurements [--database <db>]          pomiary w InfluxDB
@@ -120,6 +130,7 @@ const OPTIONS = {
     output: { type: 'string' },
     from: { type: 'string' },
     to: { type: 'string' },
+    quarter: { type: 'string' },
     recipients: { type: 'string' },
     jitter: { type: 'string' },
     measurement: { type: 'string' },
@@ -145,6 +156,17 @@ function parseFormats(value: string): ReportFormat[] {
     const invalid = formats.filter(f => !REPORT_FORMATS.includes(f as ReportFormat));
     if (invalid.length) throw new ValidationError(`Nieznany format: ${invalid.join(', ')} (dozwolone: ${REPORT_FORMATS.join(', ')}, none)`);
     return formats as ReportFormat[];
+}
+
+function printEvents(events: ReportEventsResult, list: boolean): void {
+    if (list) {
+        for (const e of [...events.items].sort((a, b) => a.time.localeCompare(b.time))) {
+            const status = events.added.some(x => x.id === e.id) ? 'nowe' : eventStatus(e);
+            console.log(`${e.time}  ${status.padEnd(16)} ${e.type}  ${e.panel ?? e.chart} / ${e.series}  ${e.summary ?? ''}${e.description ? `  - ${e.description.split('\n')[0].slice(0, 80)}` : ''}`);
+        }
+    }
+    const file = events.error ? `nie zapisano: ${events.error}` : events.file ?? 'bez zapisu';
+    console.log(`Zdarzenia: ${events.items.length} (nowe: ${events.added.length}, bez wyjaśnienia: ${events.undescribed}) - ${file}`);
 }
 
 async function reportCommand(c: Container, command: string | undefined, id: string | undefined, opts: Options): Promise<number> {
@@ -192,15 +214,29 @@ async function reportCommand(c: Container, command: string | undefined, id: stri
                 formats: opts.format ? parseFormats(opts.format) : undefined,
                 outputDirectory: opts.output,
                 timeRange,
+                quarter: opts.quarter,
+                saveEvents: !opts['dry-run'],
             });
             console.log(`Raport: ${result.reportId} - ${result.subject}`);
-            console.log(`Okres:  ${formatDisplayDate(new Date(result.period.from))} – ${formatDisplayDate(new Date(result.period.to))}`);
+            console.log(`Okres:  ${result.period.label}: ${formatDisplayDate(new Date(result.period.from))} – ${formatDisplayDate(new Date(result.period.to))}`);
             result.charts.forEach(ch => console.log(`  wykres ${ch.id}: ${ch.error ?? 'OK'}`));
+            if (result.events) printEvents(result.events, false);
             if (result.files.html) console.log(`HTML:   ${result.files.html}`);
             if (result.files.pdf) console.log(`PDF:    ${result.files.pdf}`);
             if (result.files.package) console.log(`Paczka: ${result.files.package}`);
             console.log(result.emailed ? `E-mail: ${result.recipients.join(', ')}` : 'E-mail: nie wysłano');
             return 0;
+        }
+        case 'events': {
+            if (!id) return usageError('Podaj identyfikator raportu: report events <id>');
+            if (opts.to && !opts.from) return usageError('--to wymaga --from');
+            const result = await c.reports.detectEvents(id, {
+                timeRange: opts.from ? { from: opts.from, to: opts.to } : undefined,
+                quarter: opts.quarter,
+                save: !opts['dry-run'],
+            });
+            printEvents(result, true);
+            return result.error ? 1 : 0;
         }
         default:
             return usageError(`Nieznana komenda: report ${command ?? ''}`);

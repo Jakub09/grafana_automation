@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { darken, linearTrend } from '../../../domain/charting/series-math';
-import { parseDurationMs } from '../../../domain/shared/time-range';
+import { parseDurationMs, PERIOD_PATTERN } from '../../../domain/shared/time-range';
 import { formatDisplayDay } from '../../../shared/time-format';
 import { AnalysisResult, defineAnalysis, labelFor } from '../analysis';
 
@@ -12,7 +12,7 @@ export const trendAnalysis = defineAnalysis({
     type: 'trend',
     description: 'Linia trendu (regresja liniowa), opcjonalnie z prognozą i datą osiągnięcia progu',
     options: {
-        forecast: z.string().regex(/^\d+[smhdwMy]$/, 'Okres, np. "14d", "1M"').optional()
+        forecast: z.string().regex(PERIOD_PATTERN, 'Okres, np. "14d", "1M"').optional()
             .describe('Przedłużenie trendu w przyszłość, np. "30d" - oś czasu wykresu zostaje poszerzona'),
         threshold: z.number().optional()
             .describe('Próg w jednostkach danych (np. GB): notatka z datą jego osiągnięcia wg trendu'),
