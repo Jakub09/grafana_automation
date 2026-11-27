@@ -142,7 +142,8 @@ test('Analiza "peaks": istotne szczyty na rosnącym trendzie z szumem - znacznik
     const ctx = { range: TimeRange.of(new Date(start), new Date(start + 300 * DAY)), formatValue: (v: number) => `${Math.round(v)} GB` };
     const result = createAnalysis({ type: 'peaks', distance: '7d' }).apply([{ label: 'SG1', color: '#73BF69', points }], ctx);
     assert.deepEqual(result.markers!.map(m => (m.timestamp - start) / DAY), [40, 120, 200]);
-    assert.match(result.notes![0], /^SG1: szczyty \(3\) - 01\.05\.2026 174\d GB \(\+\d+ GB ponad tło\); 10\.02\.2026/);
+    assert.match(result.notes![0], /^SG1: szczyty \(3\), od najistotniejszego:\n01\.05\.2026: 174\d GB \(\+\d+ GB ponad tło\)\n10\.02\.2026: /);
+    assert.equal(result.notes![0].split('\n').length, 4, 'nagłówek + szczyt w osobnym wierszu');
 
     const limited = createAnalysis({ type: 'peaks', limit: 1, markers: false }).apply([{ label: 'SG1', color: '#73BF69', points }], ctx);
     assert.deepEqual([limited.markers, limited.notes![0].includes('szczyty (1)')], [[], true]);

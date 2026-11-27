@@ -48,9 +48,10 @@ export const peaksAnalysis = defineAnalysis({
                         result.markers.push({ timestamp: points[p.index].timestamp, label: `${ctx.formatValue(p.value)}`, color });
                     }
                 }
+                // od najistotniejszego; każdy szczyt w osobnym wierszu - w raporcie podpunkty
                 const list = [...peaks].sort((a, b) => b.prominence - a.prominence)
-                    .map(p => `${formatDisplayDay(new Date(points[p.index].timestamp))} ${ctx.formatValue(p.value)} (+${ctx.formatValue(p.prominence)} ponad tło)`);
-                result.notes.push(`${name}: szczyty (${peaks.length}) - ${list.join('; ')}`);
+                    .map(p => `${formatDisplayDay(new Date(points[p.index].timestamp))}: ${ctx.formatValue(p.value)} (+${ctx.formatValue(p.prominence)} ponad tło)`);
+                result.notes.push(`${name}: szczyty (${peaks.length}), od najistotniejszego:\n${list.join('\n')}`);
             }
             return result;
         },

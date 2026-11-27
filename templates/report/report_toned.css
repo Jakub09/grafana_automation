@@ -1,0 +1,718 @@
+
+/*
+ * REPORT CSS – MINIMALIST PREMIUM
+ *
+ * Design:
+ * - Minimalistyczny
+ * - Nowoczesny
+ * - Stonowany
+ * - Pastelowy
+ * - Soft Slate / Light Navy
+ *
+ * Jasne nagłówki tabel
+ * Grafitowa typografia
+ * Delikatne obramowania
+ * Subtelne kolory statusów
+ *
+ * Outlook / PDF friendly
+ */
+
+
+/* =====================================================
+   PALETA KOLORÓW
+   =====================================================
+
+   BACKGROUNDS
+   #F5F6F8 - Page background
+   #FFFFFF - Main container / cards
+   #F3F4F6 - Alternate rows
+   #E9ECF0 - Table headers
+   #E4E8ED - Section highlights
+
+   TEXT
+   #303640 - Primary text
+   #48515E - Secondary text
+   #69717E - Muted text
+   #929AA6 - Light text
+
+   BORDERS
+   #DDE1E7 - Main borders
+   #E9ECF0 - Light separators
+
+   ACCENTS
+   #65758B - Muted slate blue
+   #8797AA - Soft blue gray
+
+   STATUS
+   #E7F1EA - Positive background
+   #47785A - Positive text
+
+   #F8EAE8 - Negative background
+   #A65E57 - Negative text
+
+   #EEF0F3 - Neutral background
+   #69717E - Neutral text
+
+   ===================================================== */
+
+
+/* =====================================================
+   PAGE
+   ===================================================== */
+
+body {
+    margin: 0;
+    padding: 0;
+    background-color: #F5F6F8;
+}
+
+.ga-bg {
+    background-color: #F5F6F8;
+}
+
+.ga-outer {
+    padding: 24px 8px;
+}
+
+.ga-container {
+    background-color: #FFFFFF;
+}
+
+.ga-content {
+    padding: 24px;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    color: #303640;
+}
+
+
+/* =====================================================
+   HEADER
+   ===================================================== */
+
+.ga-header {
+    background-color: #FFFFFF;
+    color: #303640;
+    padding: 22px 24px;
+    border-bottom: 1px solid #DDE1E7;
+    font-family: Arial, Helvetica, sans-serif;
+}
+
+.ga-header-title {
+    font-size: 22px;
+    font-weight: bold;
+    color: #303640;
+}
+
+.ga-header-subtitle {
+    font-size: 13px;
+    margin-top: 6px;
+    color: #69717E;
+}
+
+
+/* =====================================================
+   DESCRIPTION
+   ===================================================== */
+
+.ga-description {
+    margin: 0 0 16px;
+    color: #69717E;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.ga-heading {
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 18px;
+    margin: 28px 0 8px;
+    color: #303640;
+    font-weight: bold;
+}
+
+
+/* =====================================================
+   SECTIONS
+   ===================================================== */
+
+.ga-section-title {
+    margin: 32px 0 4px;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 17px;
+    font-weight: bold;
+    color: #303640;
+}
+
+.ga-section-period {
+    margin: 0 0 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #E9ECF0;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 12px;
+    color: #929AA6;
+}
+
+
+/* =====================================================
+   CHARTS
+   ===================================================== */
+
+.ga-chart-img {
+    display: block;
+    width: 910px;
+    max-width: 100%;
+    height: auto;
+    border: 0;
+}
+
+.ga-no-data {
+    padding: 18px;
+    border: 1px dashed #DDE1E7;
+    background-color: #F8F9FA;
+    color: #69717E;
+    text-align: center;
+}
+
+.ga-notes {
+    margin: 10px 0 16px;
+    padding-left: 20px;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 13px;
+    color: #69717E;
+}
+
+.ga-note {
+    margin: 4px 0;
+}
+
+.ga-subnotes {
+    margin: 4px 0 6px;
+    padding-left: 20px;
+}
+
+.ga-subnote {
+    margin: 2px 0;
+    color: #929AA6;
+}
+
+
+/* =====================================================
+   TABLES
+   ===================================================== */
+
+.ga-table {
+    width: 85%;
+    margin: 12px auto 32px;
+    border-collapse: collapse;
+    border: 1px solid #DDE1E7;
+}
+
+.ga-th {
+    padding: 12px 14px;
+    background-color: #E9ECF0;
+    border-top: 1px solid #DDE1E7;
+    border-bottom: 1px solid #DDE1E7;
+    color: #303640;
+    text-align: right;
+    vertical-align: bottom;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 13px;
+    line-height: 1.3;
+    font-weight: bold;
+}
+
+.ga-td {
+    padding: 11px 14px;
+    border-bottom: 1px solid #E9ECF0;
+    color: #48515E;
+    text-align: right;
+    vertical-align: middle;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+.ga-tr-alt .ga-td {
+    background-color: #F7F8FA;
+}
+
+.ga-group .ga-td {
+    background-color: #EEF0F3;
+    border-top: 1px solid #DDE1E7;
+    font-weight: bold;
+    color: #303640;
+}
+
+.ga-table .ga-text {
+    text-align: left;
+}
+
+.ga-td.ga-text {
+    color: #303640;
+    font-weight: bold;
+}
+
+.ga-th.ga-sorted {
+    background-color: #DDE2E9;
+    color: #303640;
+}
+
+.ga-table .ga-td.ga-sorted {
+    background-color: #F0F2F5;
+    font-weight: bold;
+}
+
+.ga-table-wide .ga-th {
+    padding: 11px 8px;
+    font-size: 12px;
+}
+
+.ga-table-wide .ga-td {
+    padding: 11px 8px;
+    font-size: 13px;
+}
+
+
+/* =====================================================
+   TABLE VALUE COLORS
+   ===================================================== */
+
+.ga-td.ga-num {
+    white-space: nowrap;
+}
+
+.ga-td.ga-up {
+    color: #47785A;
+}
+
+.ga-td.ga-down {
+    color: #A65E57;
+}
+
+.ga-td.ga-good {
+    color: #47785A;
+    font-weight: bold;
+}
+
+.ga-td.ga-bad {
+    color: #A65E57;
+    font-weight: bold;
+}
+
+.ga-td.ga-muted {
+    color: #929AA6;
+}
+
+
+/* =====================================================
+   EVENTS / EXPLANATIONS
+   ===================================================== */
+
+.ga-table .ga-desc {
+    text-align: left;
+}
+
+.ga-td.ga-desc {
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.ga-events .ga-td {
+    vertical-align: top;
+}
+
+
+/* =====================================================
+   TABLE TITLES / FORECASTS
+   ===================================================== */
+
+.ga-table-title {
+    margin: 24px 0 6px;
+    padding-left: 10px;
+    border-left: 2px solid #AEB9C7;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 14px;
+    color: #48515E;
+}
+
+.ga-table-title-main {
+    font-size: 16px;
+    color: #303640;
+}
+
+.ga-forecast-series {
+    margin: 36px 0 10px;
+    padding: 10px 14px;
+    background-color: #F0F2F5;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 16px;
+    color: #303640;
+}
+
+
+/* =====================================================
+   ATTENTION BOX
+   ===================================================== */
+
+.ga-attention {
+    margin: 8px 0 24px;
+}
+
+.ga-attention-box {
+    background-color: #FBF7F6;
+    border: 1px solid #EEE1DF;
+    border-left: 3px solid #C88F88;
+    padding: 14px 18px;
+    font-family: Arial, Helvetica, sans-serif;
+}
+
+.ga-attention-title {
+    font-size: 15px;
+    font-weight: bold;
+    color: #A65E57;
+}
+
+.ga-attention-list {
+    margin: 8px 0 0;
+    padding-left: 20px;
+    font-size: 13px;
+    color: #48515E;
+}
+
+.ga-attention-item {
+    margin: 4px 0;
+}
+
+
+/* =====================================================
+   KPI CARDS
+   ===================================================== */
+
+.ga-kpi {
+    background-color: #FFFFFF;
+    border: 1px solid #E3E7EC;
+    padding: 18px 20px;
+}
+
+.ga-kpi-title {
+    font-size: 12px;
+    color: #69717E;
+    font-weight: normal;
+    margin-bottom: 8px;
+}
+
+.ga-kpi-value {
+    font-size: 27px;
+    line-height: 1.2;
+    font-weight: bold;
+    color: #303640;
+}
+
+.ga-kpi-description {
+    font-size: 12px;
+    color: #929AA6;
+    margin-top: 6px;
+}
+
+.ga-kpi-positive {
+    border-bottom: 2px solid #A9C6AF;
+}
+
+.ga-kpi-negative {
+    border-bottom: 2px solid #D6B0AB;
+}
+
+.ga-kpi-neutral {
+    border-bottom: 2px solid #DDE1E7;
+}
+
+
+/* =====================================================
+   BADGES
+   ===================================================== */
+
+.ga-badge {
+    display: inline-block;
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: bold;
+    border-radius: 3px;
+    white-space: nowrap;
+}
+
+.ga-badge-positive {
+    background-color: #E7F1EA;
+    color: #47785A;
+}
+
+.ga-badge-negative {
+    background-color: #F8EAE8;
+    color: #A65E57;
+}
+
+.ga-badge-neutral {
+    background-color: #EEF0F3;
+    color: #69717E;
+}
+
+.ga-badge-info {
+    background-color: #EDF0F5;
+    color: #65758B;
+}
+
+
+/* =====================================================
+   TYPOGRAPHY
+   ===================================================== */
+
+.ga-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: #929AA6;
+    font-weight: bold;
+}
+
+.ga-value {
+    font-size: 24px;
+    font-weight: bold;
+    color: #303640;
+}
+
+.ga-value-small {
+    font-size: 18px;
+    font-weight: bold;
+    color: #48515E;
+}
+
+.ga-caption {
+    font-size: 12px;
+    color: #929AA6;
+    line-height: 1.4;
+}
+
+.ga-highlight {
+    color: #65758B;
+    font-weight: bold;
+}
+
+
+/* =====================================================
+   SUMMARY / INSIGHTS
+   ===================================================== */
+
+.ga-summary {
+    background-color: #F3F5F7;
+    border-left: 3px solid #AEB9C7;
+    padding: 16px 18px;
+    color: #48515E;
+    font-size: 13px;
+    line-height: 1.55;
+}
+
+.ga-summary-title {
+    font-size: 15px;
+    font-weight: bold;
+    color: #303640;
+    margin-bottom: 6px;
+}
+
+.ga-insight {
+    background-color: #F7F8FA;
+    border: 1px solid #E5E8ED;
+    padding: 14px 16px;
+    color: #48515E;
+    font-size: 13px;
+}
+
+.ga-insight-title {
+    color: #303640;
+    font-size: 14px;
+    font-weight: bold;
+    margin-bottom: 5px;
+}
+
+
+/* =====================================================
+   CHART LABELS
+   ===================================================== */
+
+.ga-chart-title {
+    font-size: 14px;
+    font-weight: bold;
+    color: #303640;
+    margin-bottom: 8px;
+}
+
+.ga-chart-description {
+    font-size: 12px;
+    color: #929AA6;
+    margin-bottom: 10px;
+}
+
+.ga-chart-legend {
+    font-size: 12px;
+    color: #69717E;
+}
+
+.ga-chart-legend-primary {
+    color: #303640;
+    font-weight: bold;
+}
+
+
+/* =====================================================
+   TABLE EXTRA HIGHLIGHTS
+   ===================================================== */
+
+.ga-td-primary {
+    color: #303640;
+    font-weight: bold;
+}
+
+.ga-td-secondary {
+    color: #69717E;
+}
+
+.ga-td-highlight {
+    background-color: #EEF0F3;
+    color: #303640;
+    font-weight: bold;
+}
+
+.ga-table-note {
+    font-size: 11px;
+    color: #929AA6;
+    margin-top: 6px;
+}
+
+
+/* =====================================================
+   DIVIDERS
+   ===================================================== */
+
+.ga-divider {
+    border-top: 1px solid #E5E8ED;
+    margin: 24px 0;
+}
+
+.ga-section-subtitle {
+    font-size: 13px;
+    color: #69717E;
+    margin: 4px 0 12px;
+}
+
+.ga-section-accent {
+    border-left: 2px solid #AEB9C7;
+    padding-left: 12px;
+}
+
+
+/* =====================================================
+   FOOTER
+   ===================================================== */
+
+.ga-footer {
+    background-color: #F7F8FA;
+    border-top: 1px solid #E3E7EC;
+    padding: 16px 24px;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 11px;
+    color: #929AA6;
+}
+
+.ga-footer-text {
+    color: #929AA6;
+    font-size: 11px;
+}
+
+.ga-footer-link {
+    color: #48515E;
+    text-decoration: none;
+    font-weight: bold;
+}
+
+
+/* =====================================================
+   BUTTONS
+   ===================================================== */
+
+.ga-button {
+    display: inline-block;
+    padding: 9px 16px;
+    background-color: #65758B;
+    color: #FFFFFF;
+    font-size: 12px;
+    font-weight: bold;
+    text-decoration: none;
+    border: 1px solid #65758B;
+}
+
+.ga-button-secondary {
+    background-color: #FFFFFF;
+    color: #48515E;
+    border: 1px solid #DDE1E7;
+}
+
+
+/* =====================================================
+   UTILITY CLASSES
+   ===================================================== */
+
+.ga-muted {
+    color: #929AA6;
+}
+
+.ga-text-primary {
+    color: #303640;
+}
+
+.ga-text-secondary {
+    color: #69717E;
+}
+
+.ga-text-positive {
+    color: #47785A;
+}
+
+.ga-text-negative {
+    color: #A65E57;
+}
+
+.ga-small {
+    font-size: 11px;
+}
+
+.ga-medium {
+    font-size: 13px;
+}
+
+
+/* =====================================================
+   RESPONSIVE
+   ===================================================== */
+
+@media screen and (max-width: 640px) {
+
+    .ga-outer {
+        padding: 8px 0;
+    }
+
+    .ga-content {
+        padding: 16px;
+    }
+
+    .ga-table {
+        width: 100%;
+    }
+
+    .ga-header {
+        padding: 16px;
+    }
+
+    .ga-header-title {
+        font-size: 19px;
+    }
+
+}

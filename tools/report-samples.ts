@@ -65,7 +65,8 @@ function statsSample(): RenderedChart {
     return {
         chart, filePath: '',
         stats: [...SERIES.map(s => ({ label: s.label, stats: computeStats(s.points) })), { label: 'LPAR3 / SG1', stats: null }],
-        notes: ['LPAR1 / SG1: trend +8,4 GB/dobę, osiągnie 2 TB ok. 29.11.2026', 'LPAR1 / SG2: trend −5,1 GB/dobę, nie osiągnie 2 TB'],
+        notes: ['LPAR1 / SG1: trend +8,4 GB/dobę, osiągnie 2 TB ok. 29.11.2026', 'LPAR1 / SG2: trend −5,1 GB/dobę, nie osiągnie 2 TB',
+            'LPAR1 / SG1: szczyty (2), od najistotniejszego:\n03.11.2026: 1,92 TB (+410 GB ponad tło)\n21.10.2026: 1,74 TB (+188 GB ponad tło)'],
     };
 }
 

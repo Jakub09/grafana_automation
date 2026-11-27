@@ -1,8 +1,11 @@
 import fs from 'node:fs/promises';
 import type { CanvasRenderingContext2D } from 'canvas';
 import { ReportDocument, ReportTable, TitledTable } from '../../application/ports';
+import { noteLines, valueTone } from '../../application/reporting/report-html';
 import { ExternalServiceError } from '../../shared/errors';
+import { logger } from '../../shared/logger';
 import { drawChart } from '../charting/chart-drawing';
+import { DEFAULT_PDF_THEME, PdfTheme, pdfThemeFromCss } from './pdf-theme';
 
 export interface PdfOptions {
     format: 'A4' | 'A3' | 'Letter';
@@ -21,7 +24,10 @@ const MARGIN = 40;
 const FOOTER = 24;
 /** Tyle wierszy mieści się na stronie A4 poziomo z zapasem */
 const MAX_TABLE_ROWS = 28;
-const COLORS = { header: '#1F60C4', text: '#111827', muted: '#6B7280', border: '#E5E7EB', tableHead: '#F3F4F6' };
+const TABLE_FONT = 8.5;
+const HEAD_ROW = 19;
+const BODY_ROW = 16;
+const CELL_PADDING = 7;
 
 /** Fragment układu o znanej wysokości, rysowany od współrzędnej y */
 interface Block {
@@ -29,11 +35,24 @@ interface Block {
     draw(ctx: CanvasRenderingContext2D, y: number): void;
 }
 
+/** Położenie tabeli: lewa krawędź i szerokości kolumn */
+interface TableLayout {
+    x: number;
+    width: number;
+    cols: number[];
+}
+
 /**
  * PDF raportu rysowany bezpośrednio przez node-canvas (cairo), bez przeglądarki.
  * Stały układ: nagłówek, opis, a dla każdego wykresu tytuł, okres, wykres (wektorowo), notatki i tabela.
+ * Kolory i szerokość tabel - z report.css (pdf-theme.ts), czytanego przy każdym raporcie.
  */
 export class CanvasPdfRenderer {
+    private theme: PdfTheme = DEFAULT_PDF_THEME;
+
+    /** @param cssPath report.css (REPORT_CSS_PATH); brak - kolory domyślne */
+    constructor(private readonly cssPath?: string | null) {}
+
     public async render(doc: ReportDocument, outputPath: string, options: PdfOptions): Promise<void> {
         let createCanvas: typeof import('canvas').createCanvas;
         try {
@@ -41,6 +60,7 @@ export class CanvasPdfRenderer {
         } catch (error) {
             throw new ExternalServiceError('PDF', `Moduł "canvas" jest niedostępny: ${(error as Error).message}`, { cause: error });
         }
+        this.theme = await this.loadTheme();
 
         const [w, h] = PAGE_SIZES[options.format];
         const [pageWidth, pageHeight] = options.landscape ? [h, w] : [w, h];
@@ -73,7 +93,7 @@ export class CanvasPdfRenderer {
                 top += block.height;
             }
             ctx.font = `7.5px ${FONT}`;
-            ctx.fillStyle = COLORS.muted;
+            ctx.fillStyle = this.theme.muted;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'alphabetic';
             ctx.fillText(`${doc.title} · strona ${index + 1} z ${pages.length}`, pageWidth / 2, pageHeight - MARGIN / 2);
@@ -82,70 +102,81 @@ export class CanvasPdfRenderer {
         await fs.writeFile(outputPath, canvas.toBuffer('application/pdf'));
     }
 
+    private async loadTheme(): Promise<PdfTheme> {
+        if (!this.cssPath) return DEFAULT_PDF_THEME;
+        try {
+            return pdfThemeFromCss(await fs.readFile(this.cssPath, 'utf-8'));
+        } catch (error) {
+            logger.warn(`[PDF] Nie można odczytać stylów ${this.cssPath} - kolory domyślne: ${(error as Error).message}`);
+            return DEFAULT_PDF_THEME;
+        }
+    }
+
     private layout(ctx: CanvasRenderingContext2D, doc: ReportDocument, width: number): Block[] {
+        const t = this.theme;
         const x = MARGIN;
         const blocks: Block[] = [];
 
-        // Nagłówek
+        // Nagłówek z linią akcentu
         blocks.push({
-            height: 66,
+            height: 72,
             draw: (c, y) => {
-                c.fillStyle = COLORS.header;
-                c.fillRect(x, y, width, 54);
-                c.fillStyle = '#FFFFFF';
+                c.fillStyle = t.header.background;
+                c.fillRect(x, y, width, 56);
+                if (t.header.accent) {
+                    c.fillStyle = t.header.accent;
+                    c.fillRect(x, y + 56, width, 3);
+                }
                 c.textAlign = 'left';
                 c.textBaseline = 'top';
+                c.fillStyle = t.header.text;
                 c.font = `bold 16px ${FONT}`;
-                c.fillText(doc.title, x + 14, y + 11, width - 28);
+                c.fillText(doc.title, x + 16, y + 12, width - 32);
+                c.fillStyle = t.header.subtitle;
                 c.font = `9px ${FONT}`;
-                c.fillText(`Okres: ${doc.period} · wygenerowano ${doc.generatedAt}`, x + 14, y + 34, width - 28);
+                c.fillText(`Okres: ${doc.period} · wygenerowano ${doc.generatedAt}`, x + 16, y + 36, width - 32);
             },
         });
 
-        if (doc.description) blocks.push(this.paragraph(ctx, doc.description, x, width, 10, COLORS.text, 12));
+        if (doc.description) blocks.push(this.paragraph(ctx, doc.description, x, width, 10, t.text, 12));
         if (doc.attention.length) blocks.push(...this.attention(ctx, doc.attention, x, width));
 
         for (const section of doc.sections) {
             if (section.kind === 'table') {
                 blocks.push(this.heading(section.title, section.period, x, width));
-                for (const note of section.notes) blocks.push(this.paragraph(ctx, note, x, width, 9, COLORS.muted, 4));
-                if (section.table) blocks.push(this.table(ctx, section.table, x, width, 2));
+                blocks.push(...this.notes(ctx, section.notes, x, width));
+                if (section.table) blocks.push(...this.tables(ctx, section.table, x, width));
                 blocks.push({ height: 14, draw: () => undefined });
                 continue;
             }
             const chartHeight = Math.round(width * 0.52);
+            const heading = this.heading(section.title, section.period, x, width);
             // Tytuł sekcji trzymany razem z wykresem (bez rozdzielania na dwie strony)
             blocks.push({
-                height: 30 + (section.chart ? chartHeight : 40) + 6,
+                height: heading.height + (section.chart ? chartHeight : 40) + 6,
                 draw: (c, y) => {
-                    c.textAlign = 'left';
-                    c.textBaseline = 'top';
-                    c.fillStyle = COLORS.text;
-                    c.font = `bold 12px ${FONT}`;
-                    c.fillText(section.title, x, y + 4, width);
-                    c.fillStyle = COLORS.muted;
-                    c.font = `8px ${FONT}`;
-                    c.fillText(section.period, x, y + 19, width);
-                    const top = y + 30;
+                    heading.draw(c, y);
+                    const top = y + heading.height;
                     if (section.chart) {
-                        c.strokeStyle = COLORS.border;
+                        c.strokeStyle = t.chartBorder;
                         c.lineWidth = 0.5;
                         c.strokeRect(x, top, width, chartHeight);
                         drawChart(c, section.chart, { x, y: top, width, height: chartHeight }, { fontSize: 7.5, fontFamily: FONT, showTitle: false });
                     } else {
                         c.setLineDash([3, 2]);
-                        c.strokeStyle = '#9CA3AF';
+                        c.strokeStyle = t.noDataBorder;
                         c.lineWidth = 0.75;
                         c.strokeRect(x, top, width, 34);
                         c.setLineDash([]);
-                        c.fillStyle = COLORS.muted;
+                        c.fillStyle = t.muted;
                         c.font = `9px ${FONT}`;
+                        c.textAlign = 'left';
                         c.textBaseline = 'middle';
                         c.fillText(`Brak danych dla wykresu „${section.title}”`, x + 10, top + 17, width - 20);
                     }
                 },
             });
-            for (const note of section.notes) blocks.push(this.paragraph(ctx, `•  ${note}`, x + 6, width - 6, 9, COLORS.text, 4));
+            blocks.push(...this.notes(ctx, section.notes, x, width));
             if (section.table) blocks.push(...this.tables(ctx, section.table, x, width));
             if (section.events) blocks.push(...this.describedTable(ctx, section.events, x, width));
             blocks.push({ height: 14, draw: () => undefined });
@@ -153,50 +184,93 @@ export class CanvasPdfRenderer {
         return blocks;
     }
 
+    /** Tytuł sekcji, zakres dat i linia pod nimi */
     private heading(title: string, period: string, x: number, width: number): Block {
+        const t = this.theme;
         return {
-            height: 30,
+            height: 36,
             draw: (c, y) => {
                 c.textAlign = 'left';
                 c.textBaseline = 'top';
-                c.fillStyle = COLORS.text;
-                c.font = `bold 12px ${FONT}`;
+                c.fillStyle = t.sectionTitle;
+                c.font = `bold 12.5px ${FONT}`;
                 c.fillText(title, x, y + 4, width);
-                c.fillStyle = COLORS.muted;
+                c.fillStyle = t.muted;
                 c.font = `8px ${FONT}`;
-                c.fillText(period, x, y + 19, width);
+                c.fillText(period, x, y + 20, width);
+                if (t.sectionRule) {
+                    c.strokeStyle = t.sectionRule;
+                    c.lineWidth = 0.75;
+                    c.beginPath();
+                    c.moveTo(x, y + 31.5);
+                    c.lineTo(x + width, y + 31.5);
+                    c.stroke();
+                }
+            },
+        };
+    }
+
+    /** Notatki pod wykresem: punkt na notatkę, kolejne wiersze notatki jako podpunkty (np. lista szczytów); notatka z podpunktami w jednym bloku */
+    private notes(ctx: CanvasRenderingContext2D, notes: readonly string[], x: number, width: number): Block[] {
+        return notes.map((note, i) => {
+            const { text, items } = noteLines(note);
+            const parts = [
+                this.bullet(ctx, '•', text, x + 6, width - 6, 9, this.theme.text, items.length ? 2 : 4, i === 0 ? 6 : 0),
+                ...items.map((item, k) => this.bullet(ctx, '–', item, x + 20, width - 20, 8.5, this.theme.muted, k === items.length - 1 ? 4 : 1.5)),
+            ];
+            return {
+                height: parts.reduce((sum, p) => sum + p.height, 0),
+                draw: (c, y) => parts.reduce((top, p) => (p.draw(c, top), top + p.height), y),
+            };
+        });
+    }
+
+    /** Punkt listy: znak i tekst z wcięciem (zawijane wiersze wyrównane do tekstu, nie do znaku) */
+    private bullet(ctx: CanvasRenderingContext2D, mark: string, text: string, x: number, width: number, size: number, color: string, after: number, before = 0): Block {
+        const indent = size * 1.1;
+        const body = this.paragraph(ctx, text, x + indent, width - indent, size, color, after);
+        return {
+            height: before + body.height,
+            draw: (c, y) => {
+                body.draw(c, y + before);
+                c.font = `${size}px ${FONT}`;
+                c.fillStyle = color;
+                c.textAlign = 'left';
+                c.textBaseline = 'top';
+                c.fillText(mark, x, y + before);
             },
         };
     }
 
     /** Ramka "Wymaga uwagi": nagłówek + pozycje (każda jako osobny blok - długa lista przechodzi na kolejną stronę) */
     private attention(ctx: CanvasRenderingContext2D, items: string[], x: number, width: number): Block[] {
-        const inner = x + 12;
-        const innerWidth = width - 18;
+        const t = this.theme.attention;
+        const inner = x + 14;
+        const innerWidth = width - 22;
         const band = (block: Block, top = 0, bottom = 0): Block => ({
             height: block.height + top + bottom,
             draw: (c, y) => {
-                c.fillStyle = '#FEF2F2';
+                c.fillStyle = t.background;
                 c.fillRect(x, y, width, block.height + top + bottom);
-                c.fillStyle = '#C4162A';
-                c.fillRect(x, y, 3, block.height + top + bottom);
+                c.fillStyle = t.accent;
+                c.fillRect(x, y, 4, block.height + top + bottom);
                 block.draw(c, y + top);
             },
         });
         const title: Block = {
-            height: 16,
+            height: 17,
             draw: (c, y) => {
                 c.textAlign = 'left';
                 c.textBaseline = 'top';
-                c.fillStyle = '#991B1B';
+                c.fillStyle = t.title;
                 c.font = `bold 11px ${FONT}`;
                 c.fillText(`Wymaga uwagi (${items.length})`, inner, y + 2, innerWidth);
             },
         };
         return [
-            band(title, 6),
-            ...items.map((item, i) => band(this.paragraph(ctx, `•  ${item}`, inner, innerWidth, 9, COLORS.text, 2), 0, i === items.length - 1 ? 6 : 0)),
-            { height: 12, draw: () => undefined },
+            band(title, 8),
+            ...items.map((item, i) => band(this.bullet(ctx, '•', item, inner, innerWidth, 9, t.text, 2), 0, i === items.length - 1 ? 8 : 0)),
+            { height: 14, draw: () => undefined },
         ];
     }
 
@@ -219,66 +293,6 @@ export class CanvasPdfRenderer {
         return lines;
     }
 
-    /** Tabela z kolumną opisu (descriptionColumn): opis zawijany, każdy wiersz osobnym blokiem (podział na strony) */
-    private describedTable(ctx: CanvasRenderingContext2D, table: TitledTable, x: number, width: number): Block[] {
-        const size = 8.5, pad = 6, lineHeight = size * 1.35, rowPad = 4;
-        const description = table.descriptionColumn ?? table.headers.length - 1;
-        const textColumns = table.textColumns ?? 1;
-        const natural = table.headers.map((h, col) => {
-            ctx.font = `bold ${size}px ${FONT}`;
-            return Math.max(...[h, ...table.rows.map(r => r[col] ?? '')].map(t => ctx.measureText(t).width)) + 2 * pad;
-        });
-        // opis dostaje resztę szerokości, nie mniej niż 40%
-        const others = natural.reduce((sum, w, col) => (col === description ? sum : sum + w), 0);
-        const scale = Math.min(1, (width * 0.6) / others);
-        const cols = natural.map((w, col) => (col === description ? width - others * scale : w * scale));
-
-        const row = (cells: string[], header: boolean): Block => {
-            ctx.font = `${header ? 'bold ' : ''}${size}px ${FONT}`;
-            const lines = this.wrap(ctx, cells[description] ?? '', cols[description] - 2 * pad);
-            const height = lines.length * lineHeight + 2 * rowPad;
-            return {
-                height,
-                draw: (c, y) => {
-                    if (header) {
-                        c.fillStyle = COLORS.tableHead;
-                        c.fillRect(x, y, width, height);
-                    }
-                    c.font = `${header ? 'bold ' : ''}${size}px ${FONT}`;
-                    c.fillStyle = COLORS.text;
-                    c.textBaseline = 'top';
-                    let left = x;
-                    cells.forEach((cell, col) => {
-                        const leftAligned = col < textColumns || col === description;
-                        c.textAlign = leftAligned ? 'left' : 'right';
-                        if (col === description) lines.forEach((l, i) => c.fillText(l, left + pad, y + rowPad + i * lineHeight, cols[col] - 2 * pad));
-                        else c.fillText(cell, leftAligned ? left + pad : left + cols[col] - pad, y + rowPad, cols[col] - 2 * pad);
-                        left += cols[col];
-                    });
-                    c.strokeStyle = COLORS.border;
-                    c.lineWidth = 0.5;
-                    c.beginPath();
-                    c.moveTo(x, y + height);
-                    c.lineTo(x + width, y + height);
-                    c.stroke();
-                },
-            };
-        };
-        const title = this.paragraph(ctx, table.title, x, width, 10, COLORS.text, 2);
-        const head = row(table.headers, true);
-        const [first, ...rest] = table.rows.map(r => row(r, false));
-        // tytuł i nagłówek razem z pierwszym wierszem
-        const lead: Block = {
-            height: 8 + title.height + head.height + first.height,
-            draw: (c, y) => {
-                title.draw(c, y + 8);
-                head.draw(c, y + 8 + title.height);
-                first.draw(c, y + 8 + title.height + head.height);
-            },
-        };
-        return [lead, ...rest];
-    }
-
     /** Akapit z zawijaniem wierszy */
     private paragraph(ctx: CanvasRenderingContext2D, text: string, x: number, width: number, size: number, color: string, after: number): Block {
         ctx.font = `${size}px ${FONT}`;
@@ -296,60 +310,205 @@ export class CanvasPdfRenderer {
         };
     }
 
+    /** Tytuł tabeli (np. "Duże zmiany na wykresie") z kreską akcentu po lewej */
+    private tableTitle(ctx: CanvasRenderingContext2D, title: string, x: number, width: number): Block {
+        const t = this.theme.tableTitle;
+        const text = this.paragraph(ctx, title, x + 9, width - 9, 9.5, t.text, 0);
+        return {
+            height: text.height + 6,
+            draw: (c, y) => {
+                if (t.accent) {
+                    c.fillStyle = t.accent;
+                    c.fillRect(x, y, 3, text.height);
+                }
+                c.font = `bold 9.5px ${FONT}`;
+                c.fillStyle = t.text;
+                c.textAlign = 'left';
+                c.textBaseline = 'top';
+                c.fillText(title, x + 9, y + 1, width - 9);
+            },
+        };
+    }
+
+    /** Szerokości kolumn: naturalne, rozciągnięte do szerokości tabeli z CSS (np. 85%), najwyżej cała strona; tabela wyśrodkowana */
+    private tableLayout(natural: number[], x: number, maxWidth: number, fixed?: number): TableLayout {
+        const sum = natural.reduce((a, b) => a + b, 0);
+        const target = maxWidth * this.theme.table.width;
+        const width = fixed ?? Math.min(maxWidth, Math.max(sum, target));
+        const scale = width / (sum || 1);
+        return { x: x + (maxWidth - width) / 2, width, cols: natural.map(w => w * scale) };
+    }
+
+    /** Tło i obramowanie nagłówka tabeli */
+    private drawHead(c: CanvasRenderingContext2D, layout: TableLayout, y: number, height: number): void {
+        const t = this.theme.table;
+        c.fillStyle = t.headBackground;
+        c.fillRect(layout.x, y, layout.width, height);
+        if (t.headAccent) {
+            c.fillStyle = t.headAccent;
+            c.fillRect(layout.x, y, layout.width, 2);
+        }
+    }
+
+    /** Kolor i krój komórki treści: kolumny tekstowe jak .ga-td.ga-text, liczby wg rodzaju wartości (wzrost, spadek, tak / NIE…) */
+    private cellStyle(value: string, textColumn: boolean, bold: boolean): { color: string; font: string } {
+        const t = this.theme;
+        if (textColumn) return { color: t.table.textColumn, font: `${bold || t.table.textColumnBold ? 'bold ' : ''}${TABLE_FONT}px ${FONT}` };
+        const tone = valueTone(value);
+        return {
+            color: tone ? t.values[tone] : t.table.cellText,
+            font: `${bold || tone === 'good' || tone === 'bad' ? 'bold ' : ''}${TABLE_FONT}px ${FONT}`,
+        };
+    }
+
+    /** Linia pod wierszem i obramowanie boków tabeli */
+    private drawRowLines(c: CanvasRenderingContext2D, layout: TableLayout, y: number, height: number, last: boolean): void {
+        const t = this.theme.table;
+        c.lineWidth = 0.5;
+        c.strokeStyle = last && t.border ? t.border : t.rowRule;
+        c.beginPath();
+        c.moveTo(layout.x, y + height);
+        c.lineTo(layout.x + layout.width, y + height);
+        c.stroke();
+        if (t.border) {
+            c.strokeStyle = t.border;
+            c.beginPath();
+            c.moveTo(layout.x, y);
+            c.lineTo(layout.x, y + height);
+            c.moveTo(layout.x + layout.width, y);
+            c.lineTo(layout.x + layout.width, y + height);
+            c.stroke();
+        }
+    }
+
+    /** Tabela z kolumną opisu (descriptionColumn): opis zawijany, każdy wiersz osobnym blokiem (podział na strony) */
+    private describedTable(ctx: CanvasRenderingContext2D, table: TitledTable, x: number, width: number): Block[] {
+        const t = this.theme.table;
+        const lineHeight = TABLE_FONT * 1.35, rowPad = 5;
+        const description = table.descriptionColumn ?? table.headers.length - 1;
+        const textColumns = table.textColumns ?? 1;
+        const natural = table.headers.map((h, col) => {
+            ctx.font = `bold ${TABLE_FONT}px ${FONT}`;
+            return Math.max(...[h, ...table.rows.map(r => r[col] ?? '')].map(v => ctx.measureText(v).width)) + 2 * CELL_PADDING;
+        });
+        // opis dostaje resztę szerokości tabeli, nie mniej niż 40%
+        const tableWidth = width * t.width;
+        const others = natural.reduce((sum, w, col) => (col === description ? sum : sum + w), 0);
+        const scale = Math.min(1, (tableWidth * 0.6) / others);
+        const widths = natural.map((w, col) => (col === description ? tableWidth - others * scale : w * scale));
+        const layout = this.tableLayout(widths, x, width, tableWidth);
+
+        const row = (cells: string[], header: boolean, index: number, last: boolean): Block => {
+            ctx.font = `${header ? 'bold ' : ''}${TABLE_FONT}px ${FONT}`;
+            const lines = this.wrap(ctx, cells[description] ?? '', layout.cols[description] - 2 * CELL_PADDING);
+            const height = Math.max(header ? HEAD_ROW : BODY_ROW, lines.length * lineHeight + 2 * rowPad);
+            return {
+                height,
+                draw: (c, y) => {
+                    if (header) this.drawHead(c, layout, y, height);
+                    else if (index % 2 === 1 && t.altBackground) {
+                        c.fillStyle = t.altBackground;
+                        c.fillRect(layout.x, y, layout.width, height);
+                    }
+                    c.textBaseline = 'top';
+                    let left = layout.x;
+                    cells.forEach((cell, col) => {
+                        const leftAligned = col < textColumns || col === description;
+                        const style = header
+                            ? { color: t.headText, font: `bold ${TABLE_FONT}px ${FONT}` }
+                            : col === description
+                                ? { color: valueTone(cell) === 'muted' ? this.theme.values.muted : t.cellText, font: `${TABLE_FONT}px ${FONT}` }
+                                : this.cellStyle(cell, col < textColumns, false);
+                        c.font = style.font;
+                        c.fillStyle = style.color;
+                        c.textAlign = leftAligned ? 'left' : 'right';
+                        const top = y + (header ? (height - TABLE_FONT) / 2 : rowPad);
+                        if (col === description) lines.forEach((l, i) => c.fillText(l, left + CELL_PADDING, top + i * lineHeight, layout.cols[col] - 2 * CELL_PADDING));
+                        else c.fillText(cell, leftAligned ? left + CELL_PADDING : left + layout.cols[col] - CELL_PADDING, top, layout.cols[col] - 2 * CELL_PADDING);
+                        left += layout.cols[col];
+                    });
+                    if (!header) this.drawRowLines(c, layout, y, height, last);
+                },
+            };
+        };
+        const title = this.tableTitle(ctx, table.title, layout.x, layout.width);
+        const head = row(table.headers, true, 0, false);
+        const [first, ...rest] = table.rows.map((r, i) => row(r, false, i, i === table.rows.length - 1));
+        // tytuł i nagłówek razem z pierwszym wierszem
+        const lead: Block = {
+            height: 10 + title.height + head.height + first.height,
+            draw: (c, y) => {
+                title.draw(c, y + 10);
+                head.draw(c, y + 10 + title.height);
+                first.draw(c, y + 10 + title.height + head.height);
+            },
+        };
+        return [lead, ...rest];
+    }
+
     /** Długa tabela w częściach z powtórzonym nagłówkiem (blok nie jest dzielony między strony); grupy wierszy zostają razem */
     private tables(ctx: CanvasRenderingContext2D, table: ReportTable, x: number, width: number): Block[] {
         const blocks: Block[] = [];
         for (let from = 0; from === 0 || from < table.rows.length;) {
             let to = Math.min(table.rows.length, from + MAX_TABLE_ROWS);
             if (table.grouped && to < table.rows.length) while (to > from + 1 && !table.rows[to][0]) to--;
-            blocks.push(this.table(ctx, { ...table, rows: table.rows.slice(from, to) }, x, width, table.textColumns, table.rows));
+            blocks.push(this.table(ctx, { ...table, rows: table.rows.slice(from, to) }, x, width, table.textColumns, table.rows, from));
             from = to;
         }
         return blocks;
     }
 
-    /** Tabela: pierwsze kolumny (tekstowe) do lewej, liczby do prawej; szerokości kolumn z wierszy `all` (cała tabela) */
-    private table(ctx: CanvasRenderingContext2D, table: ReportTable, x: number, maxWidth: number, textColumns = 1, all = table.rows): Block {
-        const size = 8.5;
-        const rowHeight = 15;
-        const cellPadding = 6;
-        ctx.font = `bold ${size}px ${FONT}`;
-        const widths = table.headers.map((h, col) => Math.max(
-            ctx.measureText(h).width,
-            ...all.map(r => { ctx.font = `${table.grouped && r[0] ? 'bold ' : ''}${size}px ${FONT}`; return ctx.measureText(r[col] ?? '').width; }),
-        ) + 2 * cellPadding);
-        const total = widths.reduce((a, b) => a + b, 0);
-        const scale = total > maxWidth ? maxWidth / total : 1;
-        const cols = widths.map(wd => wd * scale);
+    /**
+     * Tabela jak w HTML: nagłówek w kolorze .ga-th, co drugi wiersz tłem .ga-tr-alt, kolumny tekstowe do lewej,
+     * liczby do prawej w kolorze rodzaju wartości; szerokości kolumn z wierszy `all` (cała tabela), `offset` - numer
+     * pierwszego wiersza części (ciągłość pasków).
+     */
+    private table(ctx: CanvasRenderingContext2D, table: ReportTable, x: number, maxWidth: number, textColumns = 1, all = table.rows, offset = 0): Block {
+        const t = this.theme.table;
+        const natural = table.headers.map((h, col) => {
+            ctx.font = `bold ${TABLE_FONT}px ${FONT}`;
+            return Math.max(ctx.measureText(h).width, ...all.map(r => {
+                ctx.font = `${(table.grouped && r[0]) || col < textColumns ? 'bold ' : ''}${TABLE_FONT}px ${FONT}`;
+                return ctx.measureText(r[col] ?? '').width;
+            })) + 2 * CELL_PADDING;
+        });
+        const layout = this.tableLayout(natural, x, maxWidth);
 
         return {
-            height: (table.rows.length + 1) * rowHeight + 6,
+            height: HEAD_ROW + table.rows.length * BODY_ROW + 8,
             draw: (c, y) => {
                 c.textBaseline = 'middle';
-                const drawRow = (cells: string[], top: number, header: boolean) => {
-                    if (header) {
-                        c.fillStyle = COLORS.tableHead;
-                        c.fillRect(x, top, cols.reduce((a, b) => a + b, 0), rowHeight);
+                this.drawHead(c, layout, y, HEAD_ROW);
+                let left = layout.x;
+                table.headers.forEach((h, i) => {
+                    const leftAligned = i < textColumns;
+                    c.font = `bold ${TABLE_FONT}px ${FONT}`;
+                    c.fillStyle = t.headText;
+                    c.textAlign = leftAligned ? 'left' : 'right';
+                    c.fillText(h, leftAligned ? left + CELL_PADDING : left + layout.cols[i] - CELL_PADDING, y + HEAD_ROW / 2 + 1, layout.cols[i] - 2 * CELL_PADDING);
+                    left += layout.cols[i];
+                });
+                table.rows.forEach((row, r) => {
+                    const top = y + HEAD_ROW + r * BODY_ROW;
+                    // pierwszy wiersz grupy (np. bieżący rok) wyróżniony; bez grup - co drugi wiersz z tłem
+                    const group = Boolean(table.grouped && row[0]);
+                    const background = group ? t.groupBackground : !table.grouped && (offset + r) % 2 === 1 ? t.altBackground : null;
+                    if (background) {
+                        c.fillStyle = background;
+                        c.fillRect(layout.x, top, layout.width, BODY_ROW);
                     }
-                    c.font = `${header ? 'bold ' : ''}${size}px ${FONT}`;
-                    c.fillStyle = COLORS.text;
-                    let left = x;
-                    cells.forEach((cell, i) => {
+                    let cellLeft = layout.x;
+                    row.forEach((cell, i) => {
                         const leftAligned = i < textColumns;
+                        const style = this.cellStyle(cell, leftAligned, group);
+                        c.font = style.font;
+                        c.fillStyle = style.color;
                         c.textAlign = leftAligned ? 'left' : 'right';
-                        c.fillText(cell, leftAligned ? left + cellPadding : left + cols[i] - cellPadding, top + rowHeight / 2, cols[i] - 2 * cellPadding);
-                        left += cols[i];
+                        c.fillText(cell, leftAligned ? cellLeft + CELL_PADDING : cellLeft + layout.cols[i] - CELL_PADDING, top + BODY_ROW / 2, layout.cols[i] - 2 * CELL_PADDING);
+                        cellLeft += layout.cols[i];
                     });
-                    c.strokeStyle = COLORS.border;
-                    c.lineWidth = 0.5;
-                    c.beginPath();
-                    c.moveTo(x, top + rowHeight);
-                    c.lineTo(left, top + rowHeight);
-                    c.stroke();
-                };
-                drawRow(table.headers, y, true);
-                // pierwszy wiersz grupy (np. bieżący rok) wyróżniony jak nagłówek
-                table.rows.forEach((row, i) => drawRow(row, y + (i + 1) * rowHeight, Boolean(table.grouped && row[0])));
+                    this.drawRowLines(c, layout, top, BODY_ROW, r === table.rows.length - 1);
+                });
             },
         };
     }

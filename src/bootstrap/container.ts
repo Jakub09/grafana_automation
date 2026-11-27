@@ -63,7 +63,7 @@ export async function createContainer(config: AppConfig) {
         charts,
         templates,
         mail,
-        new FilesystemReportWriter(new CanvasPdfRenderer()),
+        new FilesystemReportWriter(new CanvasPdfRenderer(config.paths.reportCss)),
         {
             outputPath: config.paths.reportsOutput,
             cpuLimitPercent: config.reports.cpuLimitPercent,

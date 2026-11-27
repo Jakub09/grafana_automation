@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <title>{{REPORT_TITLE}}</title>
+</head>
+<!-- Układ tabelowy o stałej szerokości (960 px) - zgodny z Outlookiem; wygląd: klasy ga-* z templates/report/report.css.
+     Każda SG ma trzy części: obecne wykorzystanie, chwilowe maksima (szczyty i nagłe zmiany), prognoza 5 lat.
+     Kolejną SG dodasz, kopiując blok jednej SG i zmieniając identyfikatory (sg1-gb, sg1-pct, sg1-peaks, sg1-5y). -->
+<body>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="ga-bg">
+    <tr>
+      <td align="center" class="ga-outer">
+        <table role="presentation" width="960" cellspacing="0" cellpadding="0" border="0" class="ga-container">
+          <tr>
+            <td class="ga-header">
+              <div class="ga-header-title">{{REPORT_TITLE}}</div>
+              <div class="ga-header-subtitle">Okres bieżący: {{PERIOD_FROM}} – {{PERIOD_TO}} · wygenerowano {{GENERATED_AT}}</div>
+            </td>
+          </tr>
+          <tr>
+            <td class="ga-content">
+              <p class="ga-description">{{REPORT_DESCRIPTION}}</p>
+              <!-- ramka "wymaga uwagi": zajętość powyżej Warning 80%, trend osiągnie Critical 90% w ciągu 90 dni,
+                   albo prawdopodobieństwo przekroczenia pojemności w 5 lat >= 10% -->
+              {{#IF ATTENTION}}{{ATTENTION}}{{#ELSE}}<p class="ga-description">Obie storage groups poniżej progu Warning (80%).</p>{{/IF}}
+
+              <!-- ================= SG1 ================= -->
+              <h2 class="ga-heading">LPAR1 / SG1</h2>
+
+              <!-- 1. Obecne wykorzystanie miejsca: TOTAL, USED, Warning 80%, Critical 90%, trend, średnia 30 dni -->
+              <h3 class="ga-section-title">{{TITLE:sg1-gb}}</h3>
+              <div class="ga-section-period">{{PERIOD:sg1-gb}}</div>
+              {{CHART:sg1-gb}}
+              {{NOTES:sg1-gb}}
+              {{TABLE:sg1-gb}}
+
+              <h3 class="ga-section-title">{{TITLE:sg1-pct}}</h3>
+              <div class="ga-section-period">{{PERIOD:sg1-pct}}</div>
+              {{CHART:sg1-pct}}
+              {{NOTES:sg1-pct}}
+              {{TABLE:sg1-pct}}
+
+              <!-- 2. Chwilowe maksima: cała historia, szczyty z opisem, nagłe zmiany z wyjaśnieniami (events.json) -->
+              <h3 class="ga-section-title">{{TITLE:sg1-peaks}}</h3>
+              <div class="ga-section-period">{{PERIOD:sg1-peaks}}</div>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="background-color:#EEF3F9; border-left:5px solid #244c80; padding:12px 16px; font-family:Arial, Helvetica, sans-serif; font-size:14px; color:#121920;">
+                    <strong>Planowanie pojemności:</strong> dla poprawnego planowania pojemności tej storage group należy zwrócić
+                    uwagę na <strong>chwilowe maksymalne zapotrzebowanie na przestrzeń</strong>, a nie tylko na średnią.
+                    Wykres pokazuje dzienne maksima zajętości. Szczyty i nagłe zmiany są oznaczone i opisane poniżej.
+                  </td>
+                </tr>
+              </table>
+              {{CHART:sg1-peaks}}
+              {{NOTES:sg1-peaks}}
+              {{TABLE:sg1-peaks}}
+              {{EVENTS:sg1-peaks}}
+
+              <!-- 3. Prognoza maksymalnej zajętości: dane od początku historii, horyzont 5 lat -->
+              {{FORECAST:sg1-5y}}
+
+              <!-- ================= SG2 ================= -->
+              <h2 class="ga-heading">LPAR1 / SG2</h2>
+
+              <!-- 1. Obecne wykorzystanie miejsca: TOTAL, USED, Warning 80%, Critical 90%, trend, średnia 30 dni -->
+              <h3 class="ga-section-title">{{TITLE:sg2-gb}}</h3>
+              <div class="ga-section-period">{{PERIOD:sg2-gb}}</div>
+              {{CHART:sg2-gb}}
+              {{NOTES:sg2-gb}}
+              {{TABLE:sg2-gb}}
+
+              <h3 class="ga-section-title">{{TITLE:sg2-pct}}</h3>
+              <div class="ga-section-period">{{PERIOD:sg2-pct}}</div>
+              {{CHART:sg2-pct}}
+              {{NOTES:sg2-pct}}
+              {{TABLE:sg2-pct}}
+
+              <!-- 2. Chwilowe maksima: cała historia, szczyty z opisem, nagłe zmiany z wyjaśnieniami (events.json) -->
+              <h3 class="ga-section-title">{{TITLE:sg2-peaks}}</h3>
+              <div class="ga-section-period">{{PERIOD:sg2-peaks}}</div>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="background-color:#EEF3F9; border-left:5px solid #244c80; padding:12px 16px; font-family:Arial, Helvetica, sans-serif; font-size:14px; color:#121920;">
+                    <strong>Planowanie pojemności:</strong> dla poprawnego planowania pojemności tej storage group należy zwrócić
+                    uwagę na <strong>chwilowe maksymalne zapotrzebowanie na przestrzeń</strong>, a nie tylko na średnią.
+                    Wykres pokazuje dzienne maksima zajętości. Szczyty i nagłe zmiany są oznaczone i opisane poniżej.
+                  </td>
+                </tr>
+              </table>
+              {{CHART:sg2-peaks}}
+              {{NOTES:sg2-peaks}}
+              {{TABLE:sg2-peaks}}
+              {{EVENTS:sg2-peaks}}
+
+              <!-- 3. Prognoza maksymalnej zajętości: dane od początku historii, horyzont 5 lat -->
+              {{FORECAST:sg2-5y}}
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

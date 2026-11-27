@@ -2,7 +2,11 @@
  * Style raportów (REPORT_CSS_PATH) - wspólne dla wszystkich raportów; szablon raportu może dołączyć własny plik:
  *   <link rel="stylesheet" href="moj-raport.css">   (ścieżka względem szablonu; reguły z niego mają pierwszeństwo)
  * Przy generowaniu aplikacja przepisuje style do atrybutów style="..." (Outlook pomija klasy i <style>),
- * a background-color / width komórek tabel także do bgcolor / width. PDF ma własny układ (bez CSS).
+ * a background-color / width komórek tabel także do bgcolor / width.
+ * PDF ma własny układ i rozmiary czcionek (A4), ale kolory i szerokość tabel bierze z tego pliku: .ga-header,
+ * .ga-header-title/-subtitle, .ga-section-title/-period, .ga-chart-img, .ga-table (width w %), .ga-th, .ga-td,
+ * .ga-tr-alt .ga-td, .ga-group .ga-td, .ga-td.ga-text, .ga-td.ga-up/-down/-good/-bad/-muted, .ga-table-title,
+ * .ga-attention-box/-title/-list (kolory: #RRGGBB, rgb(), nazwy; obramowania: "1px solid #kolor").
  * Obsługiwane selektory: znacznik, .klasa, #id, ich połączenia i potomek (".a .b"); @media zostaje w <style>.
  * Zmienne CSS (var(--x)), flex i grid nie działają w Outlooku - kolory są wpisane wprost (paleta niżej).
  * Wszystkie klasy aplikacji mają prefiks "ga-".
@@ -40,6 +44,9 @@ body { margin: 0; padding: 0; background-color: #F5F8FB; }
 .ga-no-data { padding: 18px; border: 1px dashed #8C9BAF; background-color: #F8FAFC; color: #424f5e; text-align: center; }
 .ga-notes { margin: 10px 0 16px; padding-left: 20px; font-family: Arial, Helvetica, sans-serif; font-size: 13px; color: #121920; }
 .ga-note { margin: 4px 0; }
+/* podpunkty notatki, np. lista szczytów */
+.ga-subnotes { margin: 4px 0 6px; padding-left: 20px; }
+.ga-subnote { margin: 2px 0; color: #424f5e; }
 
 /*
  * --- Tabele (statystyki, rankingi, prognozy) ---

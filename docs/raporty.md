@@ -204,7 +204,7 @@ pochodne oraz notatki pod wykresem (`{{NOTES:id}}`, a w `{{CHARTS}}` automatyczn
 | `moving-average` | `window` (np. `"6h"`, `"24h"`, `"7d"`), `hideSource` (domyślnie `false`) | średnia z okna czasowego w każdym punkcie; ciemniejszy odcień obok surowej serii albo, z `hideSource: true`, zamiast niej |
 | `threshold` | `value` (w jednostkach danych) | pozioma przerywana linia przez cały zakres |
 | `threshold-crossing` | `value`, `evaluator` (`gt`/`lt`), `fallbackTime` | pionowa przerywana linia w chwili ostatniego przekroczenia progu przez serie, które są teraz poza progiem; notatka z datą (tego samego mechanizmu używa mail z alertem) |
-| `peaks` | `limit` (domyślnie 5), `distance` (domyślnie `"7d"`: z bliższych szczytów zostaje wyższy), `prominence` (minimalna wysokość ponad tło w jednostkach danych; domyślnie automatycznie: `minSigmas` = 3 typowe zmiany dzień do dnia), `markers` (domyślnie `true`) | wykrywanie szczytów: pionowe znaczniki z wartością i notatka, np. „SG1: szczyty (3) - 13.10.2026 10,29 TB (+410 GB ponad tło); …”. Istotność liczona względem podstaw po bokach, więc działa także na rosnącym trendzie |
+| `peaks` | `limit` (domyślnie 5), `distance` (domyślnie `"7d"`: z bliższych szczytów zostaje wyższy), `prominence` (minimalna wysokość ponad tło w jednostkach danych; domyślnie automatycznie: `minSigmas` = 3 typowe zmiany dzień do dnia), `markers` (domyślnie `true`) | wykrywanie szczytów: pionowe znaczniki z wartością i notatka „SG1: szczyty (3), od najistotniejszego:” z podpunktem na każdy szczyt, np. „13.10.2026: 10,29 TB (+410 GB ponad tło)”. Istotność liczona względem podstaw po bokach, więc działa także na rosnącym trendzie |
 
 Opcje wspólne dla wszystkich analiz:
 
@@ -652,7 +652,7 @@ Szablon to zwykły HTML ze znacznikami w podwójnych klamrach:
 Przykłady: `reports/monthly-storage/template.html` (prosty, `{{CHARTS}}`) i `reports/weekly-storage/template.html`
 (ręczne rozmieszczenie wykresów).
 
-Ten sam szablon służy do maila i pliku HTML (PDF ma własny układ, bez CSS). Żeby dobrze wyglądał w Outlooku:
+Ten sam szablon służy do maila i pliku HTML (PDF ma własny układ; z CSS bierze kolory i szerokość tabel, [niżej](#style-css)). Żeby dobrze wyglądał w Outlooku:
 
 - układ z tabel (`<table>`) o stałej szerokości (960 px; wykres ma 910 px, tabele całą szerokość treści), bez `flex`/`grid`,
 - wygląd w plikach CSS (niżej), czcionka `Arial, Helvetica, sans-serif`.
@@ -665,7 +665,7 @@ tekstowa), ramka „Wymaga uwagi” (`.ga-attention-*`), notatki (`.ga-notes`), 
 Fragmenty generowane przez aplikację (wykresy, tabele, prognozy) używają tych klas, a szablony - klas strony
 (`.ga-bg`, `.ga-outer`, `.ga-container`, `.ga-header-title`…).
 
-Tabele są wyśrodkowane i zajmują całą szerokość treści. Klasy, którymi steruje się ich wyglądem:
+Tabele są wyśrodkowane, a ich szerokość ustawia `.ga-table { width }`. Klasy, którymi steruje się ich wyglądem:
 
 | Klasa | Co to jest |
 |---|---|
@@ -679,6 +679,16 @@ Tabele są wyśrodkowane i zajmują całą szerokość treści. Klasy, którymi 
 | `.ga-num` | liczba lub data (bez łamania wiersza) |
 | `.ga-up`, `.ga-down` | zmiana ze znakiem `+` / `−` (wzrost / spadek) |
 | `.ga-good`, `.ga-bad`, `.ga-muted` | `tak` / `NIE` / brak wartości (`–`, `brak danych`, `nie w horyzoncie`) |
+| `.ga-subnotes`, `.ga-subnote` | podpunkty notatki pod wykresem (np. lista szczytów) |
+
+**PDF** nie używa szablonu HTML (układ i rozmiary czcionek są stałe, pod A4), ale kolory i szerokość tabel czyta z
+tego samego `report.css` przy każdym raporcie: `.ga-header` (tło, linia `border-bottom`), `.ga-header-title`,
+`.ga-header-subtitle`, `.ga-section-title`, `.ga-section-period` (kolor, linia), `.ga-chart-img` (ramka), `.ga-table`
+(`width` w %, ramka), `.ga-th` (tło, kolor, linia `border-top`), `.ga-td` (kolor, linia), `.ga-tr-alt .ga-td`,
+`.ga-group .ga-td`, `.ga-td.ga-text` (kolor, pogrubienie), `.ga-td.ga-up` / `-down` / `-good` / `-bad` / `-muted`,
+`.ga-table-title` (kolor, `border-left`), `.ga-attention-box` (tło, `border-left`), `.ga-attention-title`,
+`.ga-attention-list`. Własny CSS dołączony w szablonie (`<link>`) nie wpływa na PDF. Brak reguły albo pliku - kolory
+domyślne (obecna paleta).
 
 **Próbki elementów:** otwórz w przeglądarce `templates/report/samples/index.html`. Jest tam każdy element raportu
 (także osobno, po jednym pliku HTML) z listą jego klas, a w `raport-caly.html` cały raport. Próbki wczytują prawdziwy

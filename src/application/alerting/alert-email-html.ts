@@ -119,7 +119,7 @@ export function sectionHtml(section: AlertSectionView): string {
         + (summary ? `<div class="ga-section-summary">${escapeHtml(summary)}</div>` : '')
         + `<div class="ga-chart">${chart}</div>`
         + (section.notes?.length
-            ? `<div class="ga-notes">${section.notes.map(n => escapeHtml(n)).join('<br>')}</div>`
+            ? `<div class="ga-notes">${section.notes.map(noteHtml).join('<br>')}</div>`
             : '')
         + instancesTable(section)
         + buttonsRow([
@@ -128,4 +128,10 @@ export function sectionHtml(section: AlertSectionView): string {
             { label: 'Wycisz regułę', href: section.instances.some(i => i.status === 'firing') ? section.links.silenceRule : undefined, variant: 'muted' },
         ])
         + `</td></tr></table>`;
+}
+
+/** Notatka analizy: kolejne wiersze (np. lista szczytów) jako wcięte podpunkty */
+function noteHtml(note: string): string {
+    const [first, ...rest] = note.split(/\r?\n/).filter(Boolean);
+    return [escapeHtml(first ?? ''), ...rest.map(r => `&nbsp;&nbsp;– ${escapeHtml(r.trim())}`)].join('<br>');
 }

@@ -51,6 +51,7 @@ Od 2026-11-12 blueprint może wskazać **szablon dashboardu** (`dashboardTemplat
 | Porównanie z latami (2026-11-24) | `compare: { "years": N }` na wykresie i raporcie: ten sam okres w poprzednich latach na wykresie i w tabeli (r/r, HTML i PDF); długie tabele wykresów w PDF dzielone między strony |
 | Nagłe wzrosty i spadki (2026-11-25) | `events` w raporcie / wykresie: wykrywanie wg progów, `reports/<id>/events.json` z wyjaśnieniami i wykluczeniami (edycja na serwerze, poza gitem i bundle), oznaczenia na wykresie, tabela wyjaśnień (HTML, mail, PDF), `ga report events`, przykład `config/report-events.example/` |
 | Raporty kwartalne (2026-11-25) | jednostka `Q` w zakresach i `compare` (kwartały kalendarzowe), `{period}` w nazwie pliku, temacie i opisach porównań, `{{PERIOD}}` w szablonie, `--quarter 2026Q3` (CLI, API), raport `reports/quarterly-storage` z wpisem w cronie |
+| PDF w stylu report.css, raport SG (2026-11-26) | PDF bierze kolory i szerokość tabel z `report.css` (`pdf-theme.ts`): nagłówek, tytuły, tabele z kolorami wartości, ramka „Wymaga uwagi”; notatki z podpunktami (wiersze notatki, np. lista szczytów z `peaks`); raport `reports/sg-capacity` (dwie SG: obecne wykorzystanie z progami 80/90%, szczyty i nagłe zmiany z 5 lat, prognoza 5 lat z całej historii) |
 
 ## Kluczowe decyzje
 
@@ -59,7 +60,7 @@ Od 2026-11-12 blueprint może wskazać **szablon dashboardu** (`dashboardTemplat
 | Produkcja **bez Dockera** (systemd + cron, `deploy/`) | wymaganie; kontenery tylko do środowiska testowego |
 | Wykresy w mailu jako **obrazy inline (CID)**, PNG | jedyna forma niezawodnie wyświetlana w Outlooku (Outlook blokuje `data:` i zewnętrzne obrazy, nie renderuje SVG) |
 | Szablony maili w **układzie tabelowym**, przyciski „bulletproof” | silnik Worda w Outlooku; sprawdzane w Mailpit HTML Check (ok. 93% w pełni wspierane) |
-| **PDF przez `canvas`**, bez Chromium | wymaganie: mniej zależności na serwerze. Koszt: **szablon HTML nie wpływa na PDF** (stały układ w kodzie) |
+| **PDF przez `canvas`**, bez Chromium | wymaganie: mniej zależności na serwerze. Koszt: **szablon HTML nie wpływa na PDF** (stały układ w kodzie); od 2026-11-26 kolory i szerokość tabel PDF z `report.css` |
 | Zapytania alertów z `fill(none)`, reduce w trybie `dropNN` | bez tego puste kubełki po ostatnim pomiarze dawały fałszywe alerty „brak danych” |
 | Filtry blueprintu **w zapytaniach** (regex InfluxQL) | alert z `GROUP BY MYTYPE` nie może obejmować wykluczonej serii procentowej |
 | Panele dopasowywane **po tytule**, UID dashboardu z folderu i tytułu | idempotentny `provision apply` bez bazy stanu |

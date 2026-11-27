@@ -122,17 +122,27 @@ export function rankingTable(
 /** Od tylu kolumn tabela dostaje klasę ga-table-wide (mniejsza czcionka, żeby zmieściła się w raporcie) */
 const WIDE_TABLE_COLUMNS = 8;
 
+/** Rodzaj wartości w komórce tabeli - kolor w HTML (klasa ga-<rodzaj>) i w PDF */
+export type ValueTone = 'up' | 'down' | 'good' | 'bad' | 'muted';
+
+/** Rodzaj wartości na podstawie treści komórki; null - zwykła wartość */
+export function valueTone(value: string): ValueTone | null {
+    // zmiana ze znakiem (różna od zera), np. "+252 GB", "−0,5 (−2%)"
+    if (/^\+[^(]*[1-9]/.test(value)) return 'up';
+    if (/^−[^(]*[1-9]/.test(value)) return 'down';
+    if (value === 'tak') return 'good';
+    if (value === 'NIE') return 'bad';
+    if (['–', 'brak', 'brak danych', 'nie w horyzoncie'].includes(value)) return 'muted';
+    return null;
+}
+
 /** Klasy koloru komórki na podstawie treści; kolory - w report.css */
 function valueClasses(value: string): string[] {
     const classes: string[] = [];
     // liczba z jednostką lub data - bez łamania między liczbą a jednostką
     if (/^[+−-]?\d/.test(value) && value.length <= 20) classes.push('ga-num');
-    // zmiana ze znakiem (różna od zera), np. "+252 GB", "−0,5 (−2%)"
-    if (/^\+[^(]*[1-9]/.test(value)) classes.push('ga-up');
-    else if (/^−[^(]*[1-9]/.test(value)) classes.push('ga-down');
-    else if (value === 'tak') classes.push('ga-good');
-    else if (value === 'NIE') classes.push('ga-bad');
-    else if (['–', 'brak', 'brak danych', 'nie w horyzoncie'].includes(value)) classes.push('ga-muted');
+    const tone = valueTone(value);
+    if (tone) classes.push(`ga-${tone}`);
     return classes;
 }
 
@@ -228,9 +238,19 @@ export function statsTableHtml(rendered: RenderedChart): string {
     return tableHtml(statsTable(rendered));
 }
 
-/** Notatki analiz (np. tempo trendu, data osiągnięcia progu) pod wykresem */
+/** Notatka: pierwszy wiersz i podpunkty (kolejne wiersze notatki, np. lista szczytów) */
+export function noteLines(note: string): { text: string; items: string[] } {
+    const [text, ...items] = note.split(/\r?\n/);
+    return { text, items: items.map(i => i.trim()).filter(Boolean) };
+}
+
+/** Notatki analiz (np. tempo trendu, data osiągnięcia progu) pod wykresem; kolejne wiersze notatki - podpunkty */
 export function notesHtml(notes: readonly string[]): string {
     if (notes.length === 0) return '';
-    const items = notes.map(n => `<li class="ga-note">${escapeHtml(n)}</li>`).join('');
+    const items = notes.map(n => {
+        const { text, items: sub } = noteLines(n);
+        const list = sub.length ? `<ul class="ga-subnotes">${sub.map(s => `<li class="ga-subnote">${escapeHtml(s)}</li>`).join('')}</ul>` : '';
+        return `<li class="ga-note">${escapeHtml(text)}${list}</li>`;
+    }).join('');
     return `<ul class="ga-notes">${items}</ul>`;
 }

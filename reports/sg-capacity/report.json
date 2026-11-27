@@ -1,0 +1,424 @@
+{
+  "$schema": "../../schemas/report.schema.json",
+  "title": "Planowanie pojemności: LPAR1 / SG1 i SG2",
+  "description": "Dla każdej storage group: obecne wykorzystanie miejsca (TOTAL, USED, progi Warning 80% i Critical 90%, trend, średnia krocząca 30 dni), dzienne maksima z 5 lat z wykrytymi szczytami i nagłymi zmianami oraz prognoza maksymalnej zajętości na 5 lat liczona z całej dostępnej historii. Dla poprawnego planowania pojemności tych storage groups należy zwrócić uwagę na chwilowe maksymalne zapotrzebowanie na przestrzeń, a nie tylko na średnią.",
+  "template": "template.html",
+  "timeRange": "90d",
+  "charts": [
+    {
+      "id": "sg1-gb",
+      "title": "LPAR1 / SG1 - obecne wykorzystanie miejsca [GB]",
+      "database": "mfmetrics",
+      "unit": "decgbytes",
+      "yLabel": "Pojemność",
+      "interval": "1d",
+      "queries": [
+        {
+          "refId": "A",
+          "alias": "USED.GB",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG1' AND \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval) fill(none)"
+        },
+        {
+          "refId": "B",
+          "alias": "TOTAL.GB",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG1' AND \"MTYPE\" = 'TOTAL.GB' AND $timeFilter GROUP BY time($__interval) fill(none)",
+          "color": "purple",
+          "dashed": true
+        },
+        {
+          "refId": "C",
+          "alias": "Warning 80%",
+          "expression": "$B * 0.8",
+          "color": "orange",
+          "dashed": true
+        },
+        {
+          "refId": "D",
+          "alias": "Critical 90%",
+          "expression": "$B * 0.9",
+          "color": "red",
+          "dashed": true
+        },
+        {
+          "refId": "E",
+          "alias": "Średnia 30 dni",
+          "analysis": {
+            "type": "moving-average",
+            "input": "A",
+            "window": "30d"
+          }
+        },
+        {
+          "refId": "F",
+          "alias": "Trend",
+          "analysis": {
+            "type": "trend",
+            "input": "A",
+            "forecast": "90d"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sg1-pct",
+      "title": "LPAR1 / SG1 - zajętość [%] względem progów Warning / Critical",
+      "database": "mfmetrics",
+      "unit": "percent",
+      "yLabel": "Zajętość",
+      "interval": "1d",
+      "queries": [
+        {
+          "refId": "A",
+          "alias": "USED.PER",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG1' AND \"MTYPE\" = 'USED.PER' AND $timeFilter GROUP BY time($__interval) fill(none)"
+        },
+        {
+          "refId": "B",
+          "alias": "Średnia 30 dni",
+          "analysis": {
+            "type": "moving-average",
+            "input": "A",
+            "window": "30d"
+          }
+        },
+        {
+          "refId": "C",
+          "alias": "Trend",
+          "analysis": {
+            "type": "trend",
+            "input": "A",
+            "forecast": "90d",
+            "threshold": 90
+          }
+        },
+        {
+          "refId": "D",
+          "alias": "Warning 80%",
+          "analysis": {
+            "type": "threshold",
+            "input": "A",
+            "value": 80
+          },
+          "color": "orange"
+        },
+        {
+          "refId": "E",
+          "alias": "Critical 90%",
+          "analysis": {
+            "type": "threshold",
+            "input": "A",
+            "value": 90
+          },
+          "color": "red"
+        }
+      ],
+      "attention": {
+        "above": 80,
+        "forecast": {
+          "threshold": 90,
+          "within": "90d"
+        }
+      }
+    },
+    {
+      "id": "sg1-peaks",
+      "title": "LPAR1 / SG1 - 5 lat: chwilowe maksima, szczyty i średnia 30 dni",
+      "database": "mfmetrics",
+      "unit": "decgbytes",
+      "yLabel": "Pojemność",
+      "interval": "1d",
+      "timeRange": "5y",
+      "queries": [
+        {
+          "refId": "A",
+          "alias": "USED.GB (maks. dzienne)",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG1' AND \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval) fill(none)"
+        },
+        {
+          "refId": "B",
+          "alias": "TOTAL.GB",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG1' AND \"MTYPE\" = 'TOTAL.GB' AND $timeFilter GROUP BY time($__interval) fill(none)",
+          "color": "purple",
+          "dashed": true
+        },
+        {
+          "refId": "C",
+          "alias": "Critical 90%",
+          "expression": "$B * 0.9",
+          "color": "red",
+          "dashed": true
+        },
+        {
+          "refId": "D",
+          "alias": "Średnia 30 dni",
+          "analysis": {
+            "type": "moving-average",
+            "input": "A",
+            "window": "30d"
+          }
+        },
+        {
+          "refId": "E",
+          "alias": "SG1",
+          "analysis": {
+            "type": "peaks",
+            "input": "A",
+            "limit": 5,
+            "distance": "90d"
+          }
+        }
+      ],
+      "events": {
+        "rise": {
+          "percent": 10
+        },
+        "fall": {
+          "percent": 10
+        },
+        "window": "1d",
+        "series": [
+          "USED.GB*"
+        ]
+      }
+    },
+    {
+      "id": "sg2-gb",
+      "title": "LPAR1 / SG2 - obecne wykorzystanie miejsca [GB]",
+      "database": "mfmetrics",
+      "unit": "decgbytes",
+      "yLabel": "Pojemność",
+      "interval": "1d",
+      "queries": [
+        {
+          "refId": "A",
+          "alias": "USED.GB",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG2' AND \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval) fill(none)"
+        },
+        {
+          "refId": "B",
+          "alias": "TOTAL.GB",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG2' AND \"MTYPE\" = 'TOTAL.GB' AND $timeFilter GROUP BY time($__interval) fill(none)",
+          "color": "purple",
+          "dashed": true
+        },
+        {
+          "refId": "C",
+          "alias": "Warning 80%",
+          "expression": "$B * 0.8",
+          "color": "orange",
+          "dashed": true
+        },
+        {
+          "refId": "D",
+          "alias": "Critical 90%",
+          "expression": "$B * 0.9",
+          "color": "red",
+          "dashed": true
+        },
+        {
+          "refId": "E",
+          "alias": "Średnia 30 dni",
+          "analysis": {
+            "type": "moving-average",
+            "input": "A",
+            "window": "30d"
+          }
+        },
+        {
+          "refId": "F",
+          "alias": "Trend",
+          "analysis": {
+            "type": "trend",
+            "input": "A",
+            "forecast": "90d"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sg2-pct",
+      "title": "LPAR1 / SG2 - zajętość [%] względem progów Warning / Critical",
+      "database": "mfmetrics",
+      "unit": "percent",
+      "yLabel": "Zajętość",
+      "interval": "1d",
+      "queries": [
+        {
+          "refId": "A",
+          "alias": "USED.PER",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG2' AND \"MTYPE\" = 'USED.PER' AND $timeFilter GROUP BY time($__interval) fill(none)"
+        },
+        {
+          "refId": "B",
+          "alias": "Średnia 30 dni",
+          "analysis": {
+            "type": "moving-average",
+            "input": "A",
+            "window": "30d"
+          }
+        },
+        {
+          "refId": "C",
+          "alias": "Trend",
+          "analysis": {
+            "type": "trend",
+            "input": "A",
+            "forecast": "90d",
+            "threshold": 90
+          }
+        },
+        {
+          "refId": "D",
+          "alias": "Warning 80%",
+          "analysis": {
+            "type": "threshold",
+            "input": "A",
+            "value": 80
+          },
+          "color": "orange"
+        },
+        {
+          "refId": "E",
+          "alias": "Critical 90%",
+          "analysis": {
+            "type": "threshold",
+            "input": "A",
+            "value": 90
+          },
+          "color": "red"
+        }
+      ],
+      "attention": {
+        "above": 80,
+        "forecast": {
+          "threshold": 90,
+          "within": "90d"
+        }
+      }
+    },
+    {
+      "id": "sg2-peaks",
+      "title": "LPAR1 / SG2 - 5 lat: chwilowe maksima, szczyty i średnia 30 dni",
+      "database": "mfmetrics",
+      "unit": "decgbytes",
+      "yLabel": "Pojemność",
+      "interval": "1d",
+      "timeRange": "5y",
+      "queries": [
+        {
+          "refId": "A",
+          "alias": "USED.GB (maks. dzienne)",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG2' AND \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval) fill(none)"
+        },
+        {
+          "refId": "B",
+          "alias": "TOTAL.GB",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG2' AND \"MTYPE\" = 'TOTAL.GB' AND $timeFilter GROUP BY time($__interval) fill(none)",
+          "color": "purple",
+          "dashed": true
+        },
+        {
+          "refId": "C",
+          "alias": "Critical 90%",
+          "expression": "$B * 0.9",
+          "color": "red",
+          "dashed": true
+        },
+        {
+          "refId": "D",
+          "alias": "Średnia 30 dni",
+          "analysis": {
+            "type": "moving-average",
+            "input": "A",
+            "window": "30d"
+          }
+        },
+        {
+          "refId": "E",
+          "alias": "SG2",
+          "analysis": {
+            "type": "peaks",
+            "input": "A",
+            "limit": 5,
+            "distance": "90d"
+          }
+        }
+      ],
+      "events": {
+        "rise": {
+          "percent": 10
+        },
+        "fall": {
+          "percent": 10
+        },
+        "window": "1d",
+        "series": [
+          "USED.GB*"
+        ]
+      }
+    }
+  ],
+  "forecasts": [
+    {
+      "id": "sg1-5y",
+      "title": "LPAR1 / SG1 - prognoza maksymalnej zajętości na 5 lat",
+      "database": "mfmetrics",
+      "unit": "decgbytes",
+      "timeRange": {
+        "from": "2000-01-01"
+      },
+      "horizon": "5y",
+      "simulations": 2000,
+      "trendModel": "auto",
+      "trendFromLastChange": true,
+      "capacity": {
+        "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG1' AND \"MTYPE\" = 'TOTAL.GB' AND $timeFilter GROUP BY time($__interval) fill(none)"
+      },
+      "attentionProbability": 0.1,
+      "details": 1,
+      "queries": [
+        {
+          "alias": "USED.GB",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG1' AND \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval) fill(none)"
+        }
+      ]
+    },
+    {
+      "id": "sg2-5y",
+      "title": "LPAR1 / SG2 - prognoza maksymalnej zajętości na 5 lat",
+      "database": "mfmetrics",
+      "unit": "decgbytes",
+      "timeRange": {
+        "from": "2000-01-01"
+      },
+      "horizon": "5y",
+      "simulations": 2000,
+      "trendModel": "auto",
+      "trendFromLastChange": true,
+      "capacity": {
+        "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG2' AND \"MTYPE\" = 'TOTAL.GB' AND $timeFilter GROUP BY time($__interval) fill(none)"
+      },
+      "attentionProbability": 0.1,
+      "details": 1,
+      "queries": [
+        {
+          "alias": "USED.GB",
+          "query": "SELECT max(\"VAL\") FROM \"MF.STG.SPACE\" WHERE \"LPAR\" = 'LPAR1' AND \"SGN\" = 'SG2' AND \"MTYPE\" = 'USED.GB' AND $timeFilter GROUP BY time($__interval) fill(none)"
+        }
+      ]
+    }
+  ],
+  "output": {
+    "formats": [
+      "html",
+      "pdf"
+    ]
+  },
+  "email": {
+    "enabled": false,
+    "recipients": [
+      "storage-team@firma.pl"
+    ],
+    "subject": "[STORAGE] {title}{attention}"
+  }
+}

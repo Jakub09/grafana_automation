@@ -8,6 +8,7 @@ import { FilesystemReportWriter } from '../../src/infrastructure/files/filesyste
 import { StoredEvent } from '../../src/domain/reporting/events';
 import { JsonReportEventRepository } from '../../src/infrastructure/files/json-report-event.repository';
 import { CanvasPdfRenderer } from '../../src/infrastructure/files/canvas-pdf.renderer';
+import { DEFAULT_PDF_THEME, pdfThemeFromCss } from '../../src/infrastructure/files/pdf-theme';
 import { ReportDocument } from '../../src/application/ports';
 import { blueprintFileSchema, parseWithSchema, reportEventsFileSchema, reportFileSchema } from '../../src/infrastructure/files/file-schemas';
 import { renderSchema, SCHEMAS } from '../../tools/generate-schemas';
@@ -196,4 +197,37 @@ test('PDF: tabela wyjaśnień - długi opis zawijany, wiersze przechodzą na kol
     const row = ['1', '03.11.2026', 'LPAR1 / SG2', '+501 GB (+5,1%)', 'Migracja danych z LPAR3 '.repeat(30)];
     assert.equal(await render([row]), 1);
     assert.ok(await render(Array(12).fill(row)) >= 2);
+});
+
+test('PDF: kolory i szerokość tabel z report.css; brak pliku stylów - kolory domyślne', async () => {
+    const theme = pdfThemeFromCss(`
+        /* komentarz { .ga-th { color: red } } */
+        .ga-header { background-color: #102030; border-bottom: 4px solid #aa0000; }
+        .ga-table { width: 70%; border: none; }
+        .ga-th, .ga-other { background-color: rgb(1, 2, 3); border-top: 3px solid #00aa00 !important; }
+        .ga-tr-alt   .ga-td { background-color: #eeeeee; }
+        .ga-td.ga-up { color: #123456; }
+        .ga-td.ga-text { color: navy; font-weight: normal; }
+        @media (max-width: 600px) { .ga-th { background-color: #ffffff; } }
+    `);
+    assert.deepEqual(theme.header, { ...DEFAULT_PDF_THEME.header, background: '#102030', accent: '#aa0000' });
+    assert.deepEqual([theme.table.width, theme.table.border, theme.table.headBackground, theme.table.headAccent, theme.table.altBackground],
+        [0.7, null, 'rgb(1, 2, 3)', '#00aa00', '#eeeeee']);
+    assert.deepEqual([theme.values.up, theme.values.down, theme.table.textColumn, theme.table.textColumnBold], ['#123456', DEFAULT_PDF_THEME.values.down, 'navy', false]);
+    assert.equal(pdfThemeFromCss('.ga-table { width: 910px; }').table.width, DEFAULT_PDF_THEME.table.width);
+
+    const project = pdfThemeFromCss(await fs.readFile('templates/report/report.css', 'utf-8'));
+    assert.ok(project.table.width > 0 && project.table.width <= 1);
+
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pdf-'));
+    const doc: ReportDocument = {
+        title: 'T', description: 'Opis', period: 'p', generatedAt: 'g', attention: ['coś'],
+        sections: [{ kind: 'chart', title: 'S', period: 'p', chart: null, notes: ['SG1: szczyty (2):\n01.01.2026: 1 TB\n02.02.2026: 2 TB'],
+            table: { headers: ['Seria', 'Zmiana'], rows: [['A', '+5 GB'], ['B', '−3 GB'], ['C', 'NIE']] } }],
+    };
+    for (const css of [path.join(dir, 'brak.css'), 'templates/report/report.css']) {
+        const file = path.join(dir, `${path.basename(css)}.pdf`);
+        await new CanvasPdfRenderer(css).render(doc, file, { format: 'A4', landscape: false });
+        assert.match((await fs.readFile(file)).toString('latin1'), /^%PDF/);
+    }
 });

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ChartService } from '../../src/application/charting/chart.service';
 import { ReportService } from '../../src/application/reporting/report.service';
-import { statsTable } from '../../src/application/reporting/report-html';
+import { notesHtml, statsTable, valueTone } from '../../src/application/reporting/report-html';
 import { TimeRange } from '../../src/domain/shared/time-range';
 import { MeasurementSchema, MetricsRepository } from '../../src/domain/metrics/metrics.repository';
 import { TimeSeries } from '../../src/domain/metrics/time-series';
@@ -611,4 +611,11 @@ test('Raport kwartalny: --quarter zmienia zakres raportu, a wykres z własnym za
     assert.deepEqual(all.charts.map(c => day(c.from)), ['2026-4-1', '2026-4-1']);
     await assert.rejects(service.run('r', { quarter: '2026Q2', timeRange: { from: '2026-04-01' } }), /nie oba/);
     await assert.rejects(service.run('r', { quarter: '2026Q9' }), /kwartał/);
+});
+
+test('Notatki: kolejne wiersze notatki jako podpunkty (escapowane); rodzaj wartości komórki', () => {
+    assert.equal(notesHtml(['Trend +1 GB/dobę', 'SG1: szczyty (2):\n01.01.2026: <1 TB>\n\n02.02.2026: 2 TB']),
+        '<ul class="ga-notes"><li class="ga-note">Trend +1 GB/dobę</li>'
+        + '<li class="ga-note">SG1: szczyty (2):<ul class="ga-subnotes"><li class="ga-subnote">01.01.2026: &lt;1 TB&gt;</li><li class="ga-subnote">02.02.2026: 2 TB</li></ul></li></ul>');
+    assert.deepEqual(['+5 GB', '−3 GB (−2%)', '+0 GB', 'tak', 'NIE', '–', '1,2 TB'].map(valueTone), ['up', 'down', null, 'good', 'bad', 'muted', null]);
 });
