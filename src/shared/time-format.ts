@@ -21,6 +21,11 @@ export function formatFileStamp(date: Date): string {
     return formatDataTimestamp(date).replace(/[-:]/g, '').replace(' ', '-');
 }
 
+/** Kwartał kalendarzowy daty: "Q4 2026" */
+export function formatQuarter(date: Date): string {
+    return `Q${Math.floor(date.getMonth() / 3) + 1} ${date.getFullYear()}`;
+}
+
 /** "DD.MM.YYYY" */
 export function formatDisplayDay(date: Date): string {
     return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()}`;

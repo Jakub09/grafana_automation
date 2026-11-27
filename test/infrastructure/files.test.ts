@@ -7,24 +7,26 @@ import { pathToFileURL } from 'node:url';
 import { FilesystemReportWriter } from '../../src/infrastructure/files/filesystem-report-writer';
 import { StoredEvent } from '../../src/domain/reporting/events';
 import { JsonReportEventRepository } from '../../src/infrastructure/files/json-report-event.repository';
-import { CanvasPdfRenderer } from '../../src/infrastructure/files/canvas-pdf.renderer';
-import { DEFAULT_PDF_THEME, pdfThemeFromCss } from '../../src/infrastructure/files/pdf-theme';
+import { CanvasPdfRenderer, paginate, PrintDocument } from '../../src/infrastructure/files/canvas-pdf.renderer';
+import { parseHtml } from '../../src/infrastructure/files/html-print/dom';
+import { PrintLayouter } from '../../src/infrastructure/files/html-print/layout';
 import { ReportDocument } from '../../src/application/ports';
 import { blueprintFileSchema, parseWithSchema, reportEventsFileSchema, reportFileSchema } from '../../src/infrastructure/files/file-schemas';
 import { renderSchema, SCHEMAS } from '../../tools/generate-schemas';
 
-test('Zapis raportu: samodzielny HTML z osadzonymi wykresami, PDF z treści dokumentu', async () => {
+test('Zapis raportu: samodzielny HTML z osadzonymi wykresami, PDF - wydruk HTML', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'report-writer-'));
     const chart = path.join(dir, 'chart.svg');
     await fs.writeFile(chart, '<svg xmlns="http://www.w3.org/2000/svg"/>');
 
-    const rendered: { doc: ReportDocument; out: string }[] = [];
-    const pdf = { render: async (doc: ReportDocument, out: string) => { rendered.push({ doc, out }); } } as unknown as CanvasPdfRenderer;
+    const rendered: { doc: PrintDocument; out: string }[] = [];
+    const pdf = { render: async (doc: PrintDocument, out: string) => { rendered.push({ doc, out }); } } as unknown as CanvasPdfRenderer;
     const document: ReportDocument = { title: 'T', description: '', period: 'p', generatedAt: 'g', attention: [], sections: [] };
+    const print = { html: '<p>wydruk</p>', charts: new Map() };
     const files = await new FilesystemReportWriter(pdf).write({
         directory: path.join(dir, 'wynik'), fileName: 'raport-2026-10-13', title: 'T',
         html: `<img src="${pathToFileURL(chart).href}"><img src="${pathToFileURL(chart).href}">`,
-        document,
+        document, print,
         formats: ['html', 'pdf'], pdf: { format: 'A4', landscape: false },
     });
 
@@ -32,7 +34,7 @@ test('Zapis raportu: samodzielny HTML z osadzonymi wykresami, PDF z treści doku
     assert.equal((html.match(/src="data:image\/svg\+xml;base64,/g) ?? []).length, 2);
     assert.ok(!html.includes('file://'));
     assert.equal(files.pdf, path.join(dir, 'wynik', 'raport-2026-10-13.pdf'));
-    assert.equal(rendered[0].doc, document);
+    assert.deepEqual(rendered[0].doc, { ...print, title: 'T' });
 });
 
 test('Zapis raportu: paczka do edycji - index.html z klasami i <link> do kopii CSS, wykresy w img/', async () => {
@@ -124,20 +126,6 @@ test('Blueprint: próg w panelQueries - "threshold": { input, evaluator, value |
     assert.throws(() => parseWithSchema(blueprintFileSchema, { ...base, panelQueries: [{ refId: 'C', query: 'q', threshold: { input: 'B', value: 1 } }] }, 'b.json'), /dokładnie jedno/);
 });
 
-test('PDF: tekst z osadzoną czcionką (mały plik, wyszukiwanie), długa tabela dzielona na strony bez utraty wierszy', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pdf-'));
-    const file = path.join(dir, 'r.pdf');
-    const rows = Array.from({ length: 30 }, (_, i) => i).flatMap(i => ['2026', '2025', '2024'].map((y, k) => [k ? '' : `SG${i}`, y, '1,00 TB', '+0,10 (+5%)']));
-    await new CanvasPdfRenderer().render({
-        title: 'Zajętość ąęśź', description: 'Opis', period: 'p', generatedAt: 'g', attention: [],
-        sections: [{ kind: 'chart', title: 'S', period: 'p', chart: null, notes: [], table: { headers: ['Seria', 'Okres', 'Średnia', 'Zmiana r/r'], rows, grouped: true, textColumns: 2 } }],
-    }, file, { format: 'A4', landscape: false });
-    const pdf = await fs.readFile(file);
-    assert.match(pdf.toString('latin1'), /\/FontFile\d?/, 'czcionka osadzona');
-    assert.ok(pdf.length < 100_000, `rozmiar ${pdf.length} B`);
-    assert.equal(pdf.toString('latin1').match(/\/Type \/Page\b(?!s)/g)!.length, 3, '90 wierszy na 3 stronach');
-});
-
 test('Zdarzenia raportu (events.json): zapis, brak zapisu bez zmian, najnowsze na górze, wpis ręczny bez id, uszkodzony plik nietknięty', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'events-'));
     await fs.mkdir(path.join(dir, 'r'));
@@ -181,92 +169,96 @@ test('Przykładowa konfiguracja zdarzeń (config/report-events.example) jest pop
     }
 });
 
-test('PDF: tabela wyjaśnień - długi opis zawijany, wiersze przechodzą na kolejne strony', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pdf-'));
-    const render = async (rows: string[][]) => {
-        const file = path.join(dir, `${rows.length}.pdf`);
-        await new CanvasPdfRenderer().render({
-            title: 'T', description: '', period: 'p', generatedAt: 'g', attention: [],
-            sections: [{
-                kind: 'chart', title: 'S', period: 'p', chart: null, notes: [], table: null,
-                events: { title: 'Duże zmiany', headers: ['Nr', 'Data', 'Seria', 'Zmiana', 'Wyjaśnienie'], rows, textColumns: 3, descriptionColumn: 4 },
-            }],
-        }, file, { format: 'A4', landscape: false });
-        return (await fs.readFile(file)).toString('latin1').match(/\/Type \/Page\b(?!s)/g)!.length;
-    };
-    const row = ['1', '03.11.2026', 'LPAR1 / SG2', '+501 GB (+5,1%)', 'Migracja danych z LPAR3 '.repeat(30)];
-    assert.equal(await render([row]), 1);
-    assert.ok(await render(Array(12).fill(row)) >= 2);
+/** Układ wydruku z przewidywalnym pomiarem tekstu (szerokość znaku = połowa wielkości czcionki) */
+const printLayout = (html: string, width = 600) => new PrintLayouter({
+    width: (text, font) => text.length * Number(/([\d.]+)px/.exec(font)![1]) * 0.5,
+}, new Map()).layout(parseHtml(html), width);
+const texts = (layout: ReturnType<typeof printLayout>) => layout.ops.flatMap(op => (op.kind === 'text' ? [op] : []));
+const pdfPages = async (file: string) => (await fs.readFile(file)).toString('latin1').match(/\/Type \/Page\b(?!s)/g)!.length;
+
+test('PDF = wydruk HTML: style inline (kolory, tło, obramowania, wyrównanie), komentarze i display:none pominięte', () => {
+    const layout = printLayout(`<!DOCTYPE html><html><head><title>Tytuł &amp; raport</title><style>.x { color: red }</style></head>
+        <body style="margin: 0; background-color: #F5F8FB">
+        <!-- <p>zakomentowany akapit</p> -->
+        <div style="background-color:#244c80; color:#ffffff; padding:10px; border-bottom:4px solid #cf6e6e; font-size:20px; font-weight:bold">Nagłówek</div>
+        <p style="display:none">ukryty</p>
+        <p style="text-align:right; font-size:10px; margin:0">prawy</p>
+        <table width="100%" cellspacing="0"><tr><td align="center"><table width="200"><tr><td>w tabeli</td></tr></table></td></tr></table>
+        </body></html>`);
+    assert.deepEqual(texts(layout).map(t => t.text), ['Nagłówek', 'prawy', 'w tabeli']);
+    const [header, right, inTable] = texts(layout);
+    assert.deepEqual([header.color, header.font, header.x], ['#ffffff', 'bold 20px serif', 10]);
+    assert.equal(right.x + right.width, 600, 'text-align: right');
+    assert.ok(Math.abs(inTable.x - 200) < 3, `tabela 200 px wyśrodkowana przez align="center", tekst w niej do lewej (x=${inTable.x})`);
+    const box = layout.ops.find(op => op.kind === 'box' && op.background === '#244c80')!;
+    assert.ok(box.kind === 'box' && box.border[2]?.color === '#cf6e6e' && box.border[2].width === 4);
+    assert.deepEqual([layout.title, layout.background], ['Tytuł & raport', '#F5F8FB']);
 });
 
-test('PDF: kolory i szerokość tabel z report.css; brak pliku stylów - kolory domyślne', async () => {
-    const theme = pdfThemeFromCss(`
-        /* komentarz { .ga-th { color: red } } */
-        .ga-header { background-color: #102030; border-bottom: 4px solid #aa0000; }
-        .ga-table { width: 70%; border: none; }
-        .ga-th, .ga-other { background-color: rgb(1, 2, 3); border-top: 3px solid #00aa00 !important; }
-        .ga-tr-alt   .ga-td { background-color: #eeeeee; }
-        .ga-td.ga-up { color: #123456; }
-        .ga-td.ga-text { color: navy; font-weight: normal; }
-        @media (max-width: 600px) { .ga-th { background-color: #ffffff; } }
-    `);
-    assert.deepEqual(theme.header, { ...DEFAULT_PDF_THEME.header, background: '#102030', accent: '#aa0000' });
-    assert.deepEqual([theme.table.width, theme.table.border, theme.table.headBackground, theme.table.headAccent, theme.table.altBackground],
-        [0.7, null, 'rgb(1, 2, 3)', '#00aa00', '#eeeeee']);
-    assert.deepEqual([theme.values.up, theme.values.down, theme.table.textColumn, theme.table.textColumnBold], ['#123456', DEFAULT_PDF_THEME.values.down, 'navy', false]);
-    assert.equal(pdfThemeFromCss('.ga-table { width: 910px; }').table.width, DEFAULT_PDF_THEME.table.width);
-
-    const project = pdfThemeFromCss(await fs.readFile('templates/report/report.css', 'utf-8'));
-    assert.ok(project.table.width > 0 && project.table.width <= 1);
-
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pdf-'));
-    const doc: ReportDocument = {
-        title: 'T', description: 'Opis', period: 'p', generatedAt: 'g', attention: ['coś'],
-        sections: [{ kind: 'chart', title: 'S', period: 'p', chart: null, notes: ['SG1: szczyty (2):\n01.01.2026: 1 TB\n02.02.2026: 2 TB'],
-            table: { headers: ['Seria', 'Zmiana'], rows: [['A', '+5 GB'], ['B', '−3 GB'], ['C', 'NIE']] } }],
-    };
-    for (const css of [path.join(dir, 'brak.css'), 'templates/report/report.css']) {
-        const file = path.join(dir, `${path.basename(css)}.pdf`);
-        await new CanvasPdfRenderer(css).render(doc, file, { format: 'A4', landscape: false });
-        assert.match((await fs.readFile(file)).toString('latin1'), /^%PDF/);
-    }
+test('PDF = wydruk HTML: łamanie wierszy, zwijanie marginesów, listy i automatyczne szerokości kolumn tabeli', () => {
+    const layout = printLayout(`<div style="font-size:10px; line-height:2">
+        <p style="margin:10px 0">${'słowo '.repeat(40)}</p><p style="margin:20px 0"><b>gruby</b> tekst</p>
+        <ul style="margin:0"><li>punkt</li></ul>
+        <table cellspacing="0" style="border-collapse:collapse"><tr><td>a</td><td>dłuższa kolumna</td></tr></table></div>`);
+    const words = texts(layout).filter(t => t.text.includes('słowo'));
+    assert.ok(words.length >= 2 && words.every(t => t.x + t.width <= 600.5), 'zawijanie do szerokości');
+    assert.equal(words[1].y - words[0].y, 20, 'line-height: 2');
+    const bold = texts(layout).find(t => t.text === 'gruby')!;
+    assert.equal(bold.font, 'bold 10px serif', 'bez font-family - jak w przeglądarce');
+    assert.equal(bold.y - words.at(-1)!.y, 20 + 20, 'marginesy 10px i 20px między akapitami zwinięte do 20px');
+    assert.ok(layout.ops.some(op => op.kind === 'marker' && op.text === '•'));
+    const [a, longer] = texts(layout).filter(t => t.text === 'a' || t.text === 'dłuższa kolumna');
+    assert.equal(longer.x - a.x, 5, 'kolumna tabeli tak szeroka jak jej treść');
 });
 
-test('PDF: spis treści (toc) - pozycje z tocTitle z numerami stron, sekcje bez tocTitle pominięte', async () => {
-    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pdf-'));
-    const table = { headers: ['Seria', 'Wartość'], rows: Array.from({ length: 40 }, (_, i) => [`S${i}`, `${i}`]) };
-    const doc = (toc: boolean): ReportDocument => ({
-        title: 'T', description: '', period: 'p', generatedAt: 'g', attention: [], toc,
-        sections: [
-            { kind: 'table', title: 'Pierwsza', tocTitle: 'Pierwsza sekcja', period: 'p', chart: null, notes: [], table },
-            { kind: 'table', title: 'Szczegóły', period: 'p', chart: null, notes: [], table },
-            { kind: 'table', title: 'Druga', tocTitle: 'Druga sekcja', period: 'p', chart: null, notes: [], table },
-        ],
-    });
-    const text = async (toc: boolean) => {
-        const file = path.join(dir, `${toc}.pdf`);
-        await new CanvasPdfRenderer().render(doc(toc), file, { format: 'A4', landscape: false });
-        return (await fs.readFile(file)).toString('latin1');
-    };
-    const pages = (pdf: string) => pdf.match(/\/Type \/Page\b(?!s)/g)!.length;
-    const [withToc, without] = [await text(true), await text(false)];
-    assert.ok(pages(withToc) >= pages(without) && pages(without) >= 3, `${pages(withToc)} / ${pages(without)} stron`);
-    assert.ok(withToc.length > without.length, 'spis treści dodaje treść');
+test('PDF: podział na strony - wiersze tabeli i tekstu nie są cięte, nagłówek tabeli powtarzany, nagłówek sekcji z treścią', () => {
+    const rows = Array.from({ length: 90 }, (_, i) => `<tr><td>SG${i}</td><td>1,00 TB</td></tr>`).join('');
+    const layout = printLayout(`<h2 style="margin:0">Tabela</h2><table cellspacing="0"><thead><tr><th>Seria</th><th>Wartość</th></tr></thead><tbody>${rows}</tbody></table>`
+        + `<h3 style="margin:0; font-size:20px">Ostatnia sekcja</h3><p style="margin:0">treść sekcji</p>`);
+    const pages = paginate(layout, 500);
+    assert.ok(pages.length >= 3, `${pages.length} stron`);
+    for (const r of layout.ranges) assert.ok(pages.some(p => r.top >= p.start - 0.01 && r.bottom <= p.end + 0.01), `zakres ${r.top}-${r.bottom} przecięty`);
+    assert.equal(pages[0].head, null);
+    assert.ok(pages.slice(1).some(p => p.head), 'thead na kolejnych stronach');
+    const heading = texts(layout).find(t => t.text === 'Ostatnia sekcja')!;
+    const content = texts(layout).find(t => t.text === 'treść sekcji')!;
+    const pageOf = (y: number) => pages.findIndex(p => y >= p.start && y < p.end);
+    assert.equal(pageOf(heading.y), pageOf(content.y));
 });
 
-test('PDF: teksty z szablonu (texts) przed sekcjami, nagłówek w spisie treści; długi tekst przechodzi na kolejne strony', async () => {
+test('PDF: spis treści - numery stron celów odnośników (klasy ga-toc*), page-break-before wymusza nową stronę', () => {
+    const layout = printLayout(`<ol class="ga-toc-list"><li><a class="ga-toc-link" href="#a">Pierwsza</a></li><li><a href="#b">Druga</a></li></ol>`
+        + `<a href="#a">zwykły odnośnik</a><h2 id="a">Pierwsza</h2><h2 id="b" style="page-break-before: always">Druga</h2>`);
+    assert.deepEqual(layout.links.map(l => l.target), ['a', 'b']);
+    const pages = paginate(layout, 1000);
+    assert.equal(pages.length, 2);
+    assert.equal(pages[1].start, layout.anchors.get('b'));
+});
+
+test('PDF: plik z osadzoną czcionką (mały, z wyszukiwaniem tekstu), wykres wektorowo, długa tabela na kilku stronach', async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pdf-'));
-    const item = { kind: 'item' as const, runs: [{ text: 'Metody:', bold: true }, { text: ' średnia krocząca i trend '.repeat(20) }] };
-    const doc = (texts: ReportDocument['texts']): ReportDocument => ({
-        title: 'T', description: '', period: 'p', generatedAt: 'g', attention: [], toc: true, texts,
-        sections: [{ kind: 'chart', title: 'S', tocTitle: 'S', period: 'p', chart: null, notes: [], table: null }],
-    });
-    const render = async (name: string, texts: ReportDocument['texts']) => {
-        const file = path.join(dir, `${name}.pdf`);
-        await new CanvasPdfRenderer().render(doc(texts), file, { format: 'A4', landscape: false });
-        return (await fs.readFile(file)).toString('latin1').match(/\/Type \/Page\b(?!s)/g)!.length;
-    };
-    assert.equal(await render('bez', []), 1);
-    assert.equal(await render('krotki', [{ kind: 'heading', runs: [{ text: 'Jak czytać' }] }, { kind: 'subheading', runs: [{ text: '1. Część' }] }, item]), 1);
-    assert.ok(await render('dlugi', [{ kind: 'heading', runs: [{ text: 'Jak czytać' }] }, ...Array(12).fill(item)]) >= 2);
+    const file = path.join(dir, 'r.pdf');
+    const rows = Array.from({ length: 90 }, (_, i) => `<tr><td>SG${i}</td><td>${'opis zdarzenia '.repeat(i % 3 ? 1 : 12)}</td></tr>`).join('');
+    const { Chart } = await import('../../src/domain/charting/chart.js');
+    const chart = new Chart({ title: 'Wykres', width: 1200, height: 500 });
+    await new CanvasPdfRenderer().render({
+        html: `<html><head><title>Zajętość ąęśź</title></head><body><h1>Raport</h1><img src="ga-chart:0" width="910" style="max-width:100%">`
+            + `<img src="brak.png" alt="obraz spoza raportu" width="200" height="50"><table><thead><tr><th>Seria</th><th>Opis</th></tr></thead>${rows}</table></body></html>`,
+        charts: new Map([['ga-chart:0', chart]]),
+    }, file, { format: 'A4', landscape: false });
+    const pdf = await fs.readFile(file);
+    assert.match(pdf.toString('latin1'), /\/FontFile\d?/, 'czcionka osadzona');
+    assert.ok(pdf.length < 150_000, `rozmiar ${pdf.length} B`);
+    assert.ok(await pdfPages(file) >= 2);
+});
+
+test('PDF = wydruk HTML: rowspan - komórka na kilka wierszy, kolejne komórki przesunięte do właściwych kolumn', () => {
+    const layout = printLayout(`<table cellspacing="0" width="300"><tr><th>A</th><th>B</th><th>C</th></tr>
+        <tr><td rowspan="2" style="vertical-align:middle">scalona</td><td>1<br>2<br>3</td><td>OsobaA</td></tr>
+        <tr><td>4<br>5<br>6</td><td>OsobaB</td></tr></table>`);
+    const at = (text: string) => texts(layout).find(t => t.text === text)!;
+    assert.equal(at('OsobaB').x, at('OsobaA').x, 'druga osoba w tej samej kolumnie mimo rowspan');
+    assert.equal(at('4').x, at('1').x);
+    const middle = (at('1').y + at('6').y) / 2;
+    assert.ok(Math.abs(at('scalona').y - middle) < 12, 'wyśrodkowana w pionie na oba wiersze');
 });

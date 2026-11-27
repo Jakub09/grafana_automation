@@ -1,3 +1,4 @@
+import { formatQuarter } from '../../src/shared/time-format';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
@@ -5,7 +6,6 @@ import path from 'node:path';
 import { ChartService } from '../../src/application/charting/chart.service';
 import { ReportService } from '../../src/application/reporting/report.service';
 import { notesHtml, statsTable, TOC_MARKER, valueTone, withTableOfContents } from '../../src/application/reporting/report-html';
-import { pdfTextBlocks } from '../../src/application/reporting/pdf-text';
 import { TimeRange } from '../../src/domain/shared/time-range';
 import { MeasurementSchema, MetricsRepository } from '../../src/domain/metrics/metrics.repository';
 import { TimeSeries } from '../../src/domain/metrics/time-series';
@@ -102,6 +102,10 @@ test('Raport: porównanie z poprzednim okresem (seria nałożona, kolumny w tabe
     assert.equal(metrics.queries.filter(q => q.includes('rate=10')).length, 2);
     const doc = writer.requests[0].document;
     const chart = doc.sections[0].chart!;
+    // PDF: wydruk tego samego HTML, wykres z modelu (wektorowo), nie z pliku
+    const print = writer.requests[0].print!;
+    assert.ok(print.html.includes('src="ga-chart:0"') && !print.html.includes('file://'));
+    assert.equal(print.charts.get('ga-chart:0'), chart);
     assert.deepEqual(chart.series.map(s => [s.label, s.derived, s.style.dashed]), [['SG1', false, false], ['SG1 (poprzedni tydzień)', true, true]]);
     const table = doc.sections[0].table!;
     assert.deepEqual(table.headers.slice(-2), ['Średnia (poprzedni tydzień) [TB]', 'Zmiana średniej']);
@@ -593,14 +597,16 @@ test('Raport kwartalny: --quarter zmienia zakres raportu, a wykres z własnym za
         output: { formats: ['html'], fileName: '{id}-{period}', pdf: { format: 'A4', landscape: false } },
         email: { enabled: true, recipients: ['a@x.pl'], subject: '{title} - {period}', attachPdf: false, onlyIfAttention: false },
     });
-    const { service, writer, mail } = setup(def, '<h1>{{PERIOD}}</h1>{{CHARTS}}');
+    const { service, writer, mail } = setup(def, '<h1>{{PERIOD}}</h1><h2>{{QUARTER}}</h2>{{CHARTS}}');
     const result = await service.run('r', { quarter: '2026Q2' });
     assert.equal(result.period.label, 'Q2 2026');
     const day = (d: string) => { const x = new Date(d); return `${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()}`; };
     assert.deepEqual(result.charts.map(c => [day(c.from), day(c.to)]), [['2026-4-1', '2026-6-30'], ['2025-7-1', '2026-6-30']]);
     assert.equal(writer.requests[0].fileName, 'r-2026-Q2');
     assert.equal(mail.sent[0].subject, 'Kwartalny - Q2 2026');
-    assert.match(writer.requests[0].html, /<h1>Q2 2026<\/h1>/);
+    assert.match(writer.requests[0].html, /<h1>Q2 2026<\/h1><h2>Q2 2026<\/h2>/);
+    assert.deepEqual([new Date(2026, 0, 1), new Date(2026, 2, 31, 23, 59), new Date(2026, 3, 1), new Date(2026, 11, 31)].map(formatQuarter),
+        ['Q1 2026', 'Q1 2026', 'Q2 2026', 'Q4 2026']);
     assert.match(writer.requests[0].document.period, /^Q2 2026 \(01\.04\.2026 00:00 – 30\.06\.2026 23:59\)$/);
     const [q, y] = writer.requests[0].document.sections;
     assert.ok(q.chart!.series.some(s => s.label === 'SG1 (Q1 2026)'));
@@ -636,19 +642,4 @@ test('Spis treści ({{TOC}}): sekcje h2.ga-heading z podpozycjami h3.ga-section-
         /<li class="ga-toc-item"><a class="ga-toc-link" href="#ga-toc-1">X<\/a><\/li><li class="ga-toc-item"><a class="ga-toc-link" href="#ga-toc-2">Y<\/a><\/li>/);
     assert.equal(withTableOfContents(`a${TOC_MARKER}b`), 'ab');
     assert.equal(withTableOfContents(body), body);
-});
-
-test('Teksty szablonu do PDF (<!-- PDF -->): nagłówki, akapity, punkty z pogrubieniem; poza znacznikami i bez nich - nic', () => {
-    const html = '<h2 class="ga-heading">Poza PDF</h2>'
-        + '<!-- PDF --><h2 class="ga-heading" id="x">Jak czytać</h2><!-- komentarz --><p>Wartości to <strong>dzienne&nbsp;maksima</strong>,\n  nie &quot;średnie&quot;.</p>'
-        + '<h4 class="ga-table-title">1. Część</h4><ul><li><strong>Metody:</strong> <em>średnia</em> 30 dni<br>i trend</li><li>  </li></ul><img src="a.png"><!-- /PDF -->'
-        + '<p>po</p><!--pdf--><p>Drugi &amp; blok</p><!--/pdf-->';
-    assert.deepEqual(pdfTextBlocks(html), [
-        { kind: 'heading', runs: [{ text: 'Jak czytać' }] },
-        { kind: 'paragraph', runs: [{ text: 'Wartości to ' }, { text: 'dzienne maksima', bold: true }, { text: ', nie "średnie".' }] },
-        { kind: 'subheading', runs: [{ text: '1. Część' }] },
-        { kind: 'item', runs: [{ text: 'Metody:', bold: true }, { text: ' ' }, { text: 'średnia', italic: true }, { text: ' 30 dni i trend' }] },
-        { kind: 'paragraph', runs: [{ text: 'Drugi & blok' }] },
-    ]);
-    assert.deepEqual(pdfTextBlocks('<h2>Bez znaczników</h2><p>tekst</p>'), []);
 });

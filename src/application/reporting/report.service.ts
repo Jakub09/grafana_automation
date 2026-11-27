@@ -20,10 +20,9 @@ import { NoDataError, NotFoundError, ValidationError } from '../../shared/errors
 import { elapsedMs, logger } from '../../shared/logger';
 import { metrics } from '../../shared/metrics';
 import { CpuPacer, RateLimiter } from '../../shared/pacing';
-import { formatDisplayDate, formatDisplayDay } from '../../shared/time-format';
+import { formatDisplayDate, formatDisplayDay, formatQuarter } from '../../shared/time-format';
 import { ChartComparison, ChartService, ChartSpec, RenderedChart, SeriesSpec } from '../charting/chart.service';
-import { BlueprintPlans, MailSender, ReportDocument, ReportEventRepository, ReportFiles, ReportTextBlock, ReportWriter, TemplateRepository } from '../ports';
-import { pdfTextBlocks } from './pdf-text';
+import { BlueprintPlans, MailSender, ReportDocument, ReportEventRepository, ReportFiles, ReportWriter, TemplateRepository } from '../ports';
 import { createAnalysis, globToRegExp } from '../charting/analyses';
 import { Chart } from '../../domain/charting/chart';
 import { detectEvents, EventScan, eventStatus, mergeEvents, StoredEvent, typicalStep, visibleEvents } from '../../domain/reporting/events';
@@ -392,6 +391,23 @@ export class ReportService {
         };
         const fileSrc = (g: GeneratedChart) => pathToFileURL(g.rendered!.filePath).href;
         const forecastFileSrc = (file: string) => pathToFileURL(file).href;
+        // PDF: wydruk tego samego HTML; wykresy rysowane wektorowo z modelu (src = klucz w "charts"), nie z obrazu
+        const printFor = () => {
+            const charts = new Map<string, Chart>();
+            const forecastCharts = new Map(forecasts.flatMap(f => f.details.map(d => [d.chartPath, d.chart] as const)));
+            const html = htmlFor(g => {
+                const src = `ga-chart:${generated.indexOf(g)}`;
+                charts.set(src, g.rendered!.chart);
+                return src;
+            }, file => {
+                const chart = forecastCharts.get(file);
+                if (!chart) return forecastFileSrc(file);
+                const src = `ga-forecast:${[...forecastCharts.keys()].indexOf(file)}`;
+                charts.set(src, chart);
+                return src;
+            });
+            return { html, charts };
+        };
 
         // 4. Pliki HTML / PDF
         let files: ReportFiles = {};
@@ -411,9 +427,8 @@ export class ReportService {
                         templatePath: definition.props.templatePath,
                     },
                 } : {}),
-                document: this.documentFor(definition, generated, rankings, forecasts, attention, reportRange, generatedAt, placeholders.has('TOC'),
-                    // teksty szablonu oznaczone <!-- PDF --> (np. "Jak czytać ten raport"); bez znaczników - nic
-                    /<!--\s*PDF\s*-->/i.test(template) ? pdfTextBlocks(htmlFor(fileSrc, forecastFileSrc, false)) : []),
+                document: this.documentFor(definition, generated, rankings, forecasts, attention, reportRange, generatedAt),
+                ...(formats.has('pdf') ? { print: printFor() } : {}),
                 formats: [...formats],
                 pdf: definition.output.pdf,
             });
@@ -696,7 +711,7 @@ export class ReportService {
 
     private documentFor(
         definition: ReportDefinition, generated: GeneratedChart[], rankings: GeneratedRanking[], forecasts: GeneratedForecast[],
-        attention: AttentionItem[], range: TimeRange, generatedAt: Date, toc = false, texts: ReportTextBlock[] = [],
+        attention: AttentionItem[], range: TimeRange, generatedAt: Date,
     ): ReportDocument {
         const period = (r: TimeRange) => `${formatDisplayDate(r.from)} – ${formatDisplayDate(r.to)}`;
         return {
@@ -705,13 +720,10 @@ export class ReportService {
             period: range.calendarLabel ? `${range.calendarLabel} (${period(range)})` : period(range),
             generatedAt: formatDisplayDate(generatedAt),
             attention: attention.map(a => `${a.series} (${a.source}): ${a.message}`),
-            toc,
-            texts,
             sections: [
                 ...generated.map(g => ({
                     kind: 'chart' as const,
                     title: g.title,
-                    tocTitle: g.title,
                     period: period(g.range),
                     chart: g.rendered?.chart ?? null,
                     notes: g.rendered?.notes ?? [],
@@ -721,7 +733,6 @@ export class ReportService {
                 ...rankings.map(r => ({
                     kind: 'table' as const,
                     title: r.title,
-                    tocTitle: r.title,
                     period: period(r.range),
                     chart: null,
                     notes: r.table ? [] : ['Brak danych'],
@@ -733,7 +744,7 @@ export class ReportService {
                         kind: 'table' as const, title: `${prefix}${t.title}`, period: period(f.range), chart: null, notes: [], table: { headers: t.headers, rows: t.rows },
                     });
                     return [
-                        { ...tableSection(summary, `${f.title}: `), tocTitle: f.title },
+                        tableSection(summary, `${f.title}: `),
                         ...f.details.flatMap(d => {
                             const [first, ...rest] = detailTables(d.item, f.formatter);
                             return [
@@ -891,6 +902,8 @@ export class ReportService {
             PERIOD: range.periodLabel,
             PERIOD_FROM: formatDisplayDate(range.from),
             PERIOD_TO: formatDisplayDate(range.to),
+            // kwartał końca okresu raportu (zwykle bieżący; przy --quarter - ten kwartał), niezależnie od długości zakresu
+            QUARTER: formatQuarter(range.to),
             ATTENTION: new RawHtml(attentionHtml(attention)),
             ATTENTION_COUNT: attention.length,
             // spis treści: znacznik zastępowany po wyrenderowaniu szablonu (withTableOfContents)

@@ -16,7 +16,7 @@ const escapeAttr = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g,
 
 /**
  * Zapisuje raport jako samodzielny plik HTML (z szablonu; wykresy osadzone jako data URI - jeden plik
- * do archiwum lub wysłania), PDF (stały układ, rysowany przez canvas bez przeglądarki) i/lub paczkę
+ * do archiwum lub wysłania), PDF (wydruk tego HTML na stronach A4, rysowany przez canvas bez przeglądarki) i/lub paczkę
  * do edycji w przeglądarce (katalog: index.html, css/, img/).
  */
 export class FilesystemReportWriter implements ReportWriter {
@@ -33,7 +33,8 @@ export class FilesystemReportWriter implements ReportWriter {
         }
         if (request.formats.includes('pdf')) {
             files.pdf = `${base}.pdf`;
-            await this.pdf.render(request.document, files.pdf, request.pdf);
+            if (!request.print) throw new Error('Format "pdf" wymaga HTML do wydruku (ReportWriteRequest.print)');
+            await this.pdf.render({ ...request.print, title: request.title }, files.pdf, request.pdf);
         }
         if (request.formats.includes('package')) {
             if (!request.package) throw new Error('Format "package" wymaga treści paczki (ReportWriteRequest.package)');

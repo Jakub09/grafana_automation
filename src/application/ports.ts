@@ -53,7 +53,7 @@ export interface ReportPackage {
     templatePath: string;
 }
 
-/** Treść raportu niezależna od formatu - z niej powstaje PDF */
+/** Treść raportu w strukturze (wykresy, tabele, notatki) niezależnie od szablonu - do sprawdzania zawartości raportu */
 export interface ReportDocument {
     title: string;
     description: string;
@@ -61,24 +61,7 @@ export interface ReportDocument {
     generatedAt: string;
     /** Pozycje "wymaga uwagi" - ramka na początku dokumentu */
     attention: string[];
-    /** Spis treści z numerami stron (szablon ma {{TOC}}) - pozycje: nagłówki tekstów i sekcje z tocTitle */
-    toc?: boolean;
-    /** Teksty z szablonu oznaczone <!-- PDF --> ... <!-- /PDF --> (np. "Jak czytać ten raport") - przed sekcjami */
-    texts?: ReportTextBlock[];
     sections: ReportDocumentSection[];
-}
-
-/** Fragment tekstu o jednym kroju */
-export interface ReportTextRun {
-    text: string;
-    bold?: boolean;
-    italic?: boolean;
-}
-
-/** Element tekstu z szablonu w PDF: nagłówek (h1-h3, w spisie treści), podtytuł (h4-h6), akapit, punkt listy */
-export interface ReportTextBlock {
-    kind: 'heading' | 'subheading' | 'paragraph' | 'item';
-    runs: ReportTextRun[];
 }
 
 export interface ReportTable {
@@ -100,8 +83,6 @@ export interface ReportDocumentSection {
     /** chart - wykres (null = brak danych) z tabelą; table - sama tabela (ranking) */
     kind: 'chart' | 'table';
     title: string;
-    /** Pozycja w spisie treści PDF; brak - sekcja nie jest w spisie (np. kolejne tabele prognozy) */
-    tocTitle?: string;
     period: string;
     /** null - brak danych */
     chart: Chart | null;
@@ -117,8 +98,13 @@ export interface ReportWriteRequest {
     title: string;
     /** HTML raportu (z szablonu); obrazy z src="file://..." są osadzane w pliku */
     html: string;
-    /** Treść do PDF (układ PDF jest stały, niezależny od szablonu HTML) */
+    /** Treść raportu w strukturze (niezależna od szablonu) */
     document: ReportDocument;
+    /**
+     * PDF = wydruk tego HTML (jak "html", ze stylami inline); obrazy o src z "charts" są rysowane wektorowo.
+     * Wymagany przy formacie "pdf".
+     */
+    print?: { html: string; charts: ReadonlyMap<string, Chart> };
     formats: ReportFormat[];
     /** Wymagany przy formacie "package" */
     package?: ReportPackage;

@@ -198,7 +198,7 @@ async function buildSamples(): Promise<Sample[]> {
     // cały raport z prawdziwego szablonu
     const full = renderTemplate(await fs.readFile(FULL_TEMPLATE, 'utf-8'), {
         REPORT_TITLE: TITLE, REPORT_DESCRIPTION: DESCRIPTION, GENERATED_AT: '24.11.2026 07:00',
-        PERIOD_FROM: '25.10.2026 00:00', PERIOD_TO: '24.11.2026 00:00',
+        PERIOD_FROM: '25.10.2026 00:00', PERIOD_TO: '24.11.2026 00:00', QUARTER: 'Q4 2026',
         ATTENTION: new RawHtml(attentionHtml(ATTENTION)),
         TOC: new RawHtml(TOC_MARKER),
         CHARTS: new RawHtml([

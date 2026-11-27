@@ -5,6 +5,7 @@
   <title>{{REPORT_TITLE}}</title>
 </head>
 <!-- Układ tabelowy o stałej szerokości (960 px) - zgodny z Outlookiem; wygląd: klasy ga-* z templates/report/report.css.
+     PDF to wydruk gotowego HTML (na stronach A4) - zmiany tutaj widać w obu; zakomentowany fragment nie trafia do żadnego.
      Każda SG ma trzy części: obecne wykorzystanie, chwilowe maksima (szczyty i nagłe zmiany), prognoza 5 lat.
      Kolejną SG dodasz, kopiując blok jednej SG i zmieniając identyfikatory (sg1-gb, sg1-pct, sg1-peaks, sg1-5y). -->
 <body>
@@ -12,6 +13,27 @@
     <tr>
       <td align="center" class="ga-outer">
         <table role="presentation" width="960" cellspacing="0" cellpadding="0" border="0" class="ga-container">
+          <!-- Osoby prowadzące: wiersz na osobę; "Nazwa czynności" obejmuje wszystkie wiersze (rowspan = liczba osób) -->
+          <tr>
+            <td style="padding:16px 24px 20px; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:1.5; color:#121920;">
+              <table width="100%" cellspacing="0" cellpadding="0" border="0" style="border:1px solid #D5DFEA; border-collapse:collapse;">
+                <tr>
+                  <th width="34%" style="padding:8px 12px; background-color:#F0F5FB; border-bottom:2px solid #244c80; color:#244c80; font-weight:bold; text-align:center;">Nazwa czynności</th>
+                  <th width="38%" style="padding:8px 12px; background-color:#F0F5FB; border-bottom:2px solid #244c80; color:#244c80; font-weight:bold; text-align:center;">Dane kontaktowe</th>
+                  <th width="28%" style="padding:8px 12px; background-color:#F0F5FB; border-bottom:2px solid #244c80; color:#244c80; font-weight:bold; text-align:center;">Osoba prowadząca</th>
+                </tr>
+                <tr>
+                  <td rowspan="2" style="padding:8px 12px; border-bottom:1px solid #D5DFEA; border-right:1px solid #D5DFEA; text-align:center; vertical-align:middle; font-weight:bold; color:#244c80;">Capacity planning {{QUARTER}}</td>
+                  <td style="padding:8px 12px; border-bottom:1px solid #D5DFEA; vertical-align:top;">1. Imię i nazwisko<br>2. Telefon<br>3. Kom. org.</td>
+                  <td style="padding:8px 12px; border-bottom:1px solid #D5DFEA; vertical-align:top;">OsobaA</td>
+                </tr>
+                <tr>
+                  <td style="padding:8px 12px; border-bottom:1px solid #D5DFEA; vertical-align:top;">1. Imię i nazwisko<br>2. Telefon<br>3. Kom. org.</td>
+                  <td style="padding:8px 12px; border-bottom:1px solid #D5DFEA; vertical-align:top;">OsobaB</td>
+                </tr>
+              </table>
+            </td>
+          </tr>
           <tr>
             <td class="ga-header">
               <div class="ga-header-title">{{REPORT_TITLE}}</div>
@@ -27,10 +49,7 @@
               <!-- spis treści: sekcje SG (h2) i tytuły wykresów / prognoz (h3) z odnośnikami; w PDF z numerami stron -->
               {{TOC}}
 
-              <!-- ================= Jak czytać raport (opis sekcji, metod i interpretacji) =================
-                   Treść między znacznikami PDF i /PDF trafia też do PDF (nagłówki, akapity, punkty list).
-                   Usunięcie całej sekcji usuwa ją z HTML i PDF; usunięcie samych znaczników - tylko z PDF. -->
-              <!-- PDF -->
+              <!-- ================= Jak czytać raport (opis sekcji, metod i interpretacji) ================= -->
               <h2 class="ga-heading">Jak czytać ten raport</h2>
               <p class="ga-description">
                 Każda storage group ma trzy części: <strong>obecne wykorzystanie</strong> (ostatnie 90 dni),
@@ -86,7 +105,6 @@
                   (podobny trend, zmienność i skoki). Nie przewidzi zdarzeń bez precedensu, np. migracji nowego systemu.
                   Pokrycie w walidacji historycznej wyraźnie poniżej 95% oznacza, że model zaniża ryzyko.</li>
               </ul>
-              <!-- /PDF -->
 
               <!-- ================= SG1 ================= -->
               <h2 class="ga-heading">LPAR1 / SG1</h2>

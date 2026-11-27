@@ -32,7 +32,7 @@ src/
     influx/                       repozytorium metryk (InfluxQL)
     charting/                     gnuplot (SVG), canvas (PNG), wspólne rysowanie wykresu (chart-drawing.ts: PNG i PDF)
     email/                        nodemailer (SMTP / sendmail), wersja tekstowa
-    files/                        pliki JSON (walidacja zod), szablony, zapis raportów, PDF (canvas)
+    files/                        pliki JSON (walidacja zod), szablony, zapis raportów, PDF = wydruk HTML (html-print/, canvas)
     config/                       .env -> AppConfig (describeConfig: wersja do logu bez sekretów)
     http/http-logging.ts          interceptory axios: log i metryki każdego wywołania Grafany / InfluxDB
     diagnostics/checks.ts         konkretne sprawdzenia: Grafana, tokeny, folder, źródło danych, InfluxDB, gnuplot...

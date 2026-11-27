@@ -595,11 +595,10 @@ Kwartał, który jeszcze trwa, kończy się w chwili uruchomienia. Prognozy (`fo
 
 - **HTML** to jeden samodzielny plik: wykresy są w nim osadzone, więc można go przesłać dalej lub zarchiwizować
   bez dodatkowych plików.
-- **PDF** jest rysowany bezpośrednio przez aplikację (moduł `canvas`, bez przeglądarki) w stałym układzie:
-  nagłówek z tytułem i okresem, opis, a dla każdego wykresu tytuł, okres, wykres (wektorowo), notatki analiz
-  i tabela statystyk. Strony mają numerację „strona X z Y”, a sekcja z wykresem nie jest dzielona między strony.
-  Tekst jest zapisany znakami z osadzoną czcionką (mały plik, można go wyszukać i skopiować).
-  **Szablon HTML nie wpływa na PDF**; dotyczy pliku HTML i maila.
+- **PDF** to **wydruk gotowego raportu HTML** (ten sam plik: szablon, dane, `report.css` i CSS dołączony w szablonie)
+  podzielony na strony A4 (`pdf.format`, `pdf.landscape`). Rysuje go aplikacja (moduł `canvas`, bez przeglądarki),
+  więc każda zmiana szablonu albo CSS jest od razu i w HTML, i w PDF; fragment zakomentowany w szablonie
+  (`<!-- … -->`) nie trafia do żadnego. Szczegóły: [PDF - wydruk HTML](#pdf---wydruk-html).
 - **Paczka (`package`)** służy do pracy nad wyglądem: katalog `<fileName>/` obok plików HTML/PDF zawiera
   `index.html`, `css/` i `img/`. W `index.html` są klasy `ga-*` jak w szablonie i `<link>` do kopii plików CSS
   (`REPORT_CSS_PATH` i arkusze dołączone w szablonie), bez stylów wpisanych w elementy. Wykresy leżą w `img/`
@@ -638,6 +637,7 @@ Szablon to zwykły HTML ze znacznikami w podwójnych klamrach:
 | `{{GENERATED_AT}}` | datę wygenerowania |
 | `{{PERIOD}}` | okres raportu: `Q3 2026`, `09.2026`, `2026`, a dla innych zakresów daty |
 | `{{PERIOD_FROM}}`, `{{PERIOD_TO}}` | zakres raportu |
+| `{{QUARTER}}` | kwartał, w którym kończy się zakres raportu, np. `Q4 2026` - zwykle bieżący (przy `--quarter 2026Q2` - `Q2 2026`); niezależny od długości zakresu (np. `90d`) |
 | `{{CHART:id}}` | wykres |
 | `{{TABLE:id}}` | tabelę serii: ostatnia, min, max, średnia (w jednostce wykresu) |
 | `{{EVENTS:id}}` | tabelę wyjaśnień nagłych wzrostów i spadków; bez tego znacznika jest pod `{{TABLE:id}}` |
@@ -647,20 +647,13 @@ Szablon to zwykły HTML ze znacznikami w podwójnych klamrach:
 | `{{RANKING:id}}`, `{{RANKINGS}}` | tabelę rankingu / wszystkie rankingi z nagłówkami |
 | `{{FORECAST:id}}`, `{{FORECASTS}}` | prognozę (tabela zbiorcza, wykresy, wnioski, tabele) / wszystkie prognozy |
 | `{{ATTENTION}}`, `{{ATTENTION_COUNT}}` | ramkę „Wymaga uwagi” (pusta, gdy nic) / liczbę pozycji |
-| `{{TOC}}` | spis treści z odnośnikami: pozycje główne to nagłówki szablonu `<h2 class="ga-heading">`, podpozycje - tytuły wykresów, rankingów i prognoz (`ga-section-title`) za nimi; w PDF spis sekcji z numerami stron (kolejność sekcji jak w PDF) |
+| `{{TOC}}` | spis treści z odnośnikami: pozycje główne to nagłówki szablonu `<h2 class="ga-heading">`, podpozycje - tytuły wykresów, rankingów i prognoz (`ga-section-title`) za nimi; w PDF z numerami stron |
 | `{{#IF X}}…{{#ELSE}}…{{/IF}}`, `{{#UNLESS X}}…{{/UNLESS}}` | sekcje warunkowe ([wyżej](#wymaga-uwagi-i-sekcje-warunkowe)) |
-
-**Własny tekst także w PDF:** PDF ma stały układ i nie używa szablonu, ale fragment szablonu między `<!-- PDF -->`
-a `<!-- /PDF -->` trafia też do PDF, przed wykresami (np. sekcja „Jak czytać ten raport” w `reports/sg-capacity`).
-Brane są nagłówki (`h1`–`h3` - jak tytuł sekcji i pozycja w spisie treści; `h4`–`h6` - jak tytuł tabeli), akapity
-`<p>` i punkty list `<li>` (jeden poziom) z pogrubieniem (`<strong>`, `<b>`) i kursywą (`<em>`, `<i>`); tabele,
-obrazy i style są pomijane. Usunięcie fragmentu z szablonu usuwa go z HTML i PDF, usunięcie samych znaczników -
-tylko z PDF. Znaczników może być kilka.
 
 Przykłady: `reports/monthly-storage/template.html` (prosty, `{{CHARTS}}`) i `reports/weekly-storage/template.html`
 (ręczne rozmieszczenie wykresów).
 
-Ten sam szablon służy do maila i pliku HTML (PDF ma własny układ; z CSS bierze kolory i szerokość tabel, [niżej](#style-css)). Żeby dobrze wyglądał w Outlooku:
+Ten sam szablon służy do maila, pliku HTML i PDF (wydruk HTML). Żeby dobrze wyglądał w Outlooku:
 
 - układ z tabel (`<table>`) o stałej szerokości (960 px; wykres ma 910 px, tabele całą szerokość treści), bez `flex`/`grid`,
 - wygląd w plikach CSS (niżej), czcionka `Arial, Helvetica, sans-serif`.
@@ -690,14 +683,7 @@ Tabele są wyśrodkowane, a ich szerokość ustawia `.ga-table { width }`. Klasy
 | `.ga-subnotes`, `.ga-subnote` | podpunkty notatki pod wykresem (np. lista szczytów) |
 | `.ga-toc`, `.ga-toc-box`, `.ga-toc-title`, `.ga-toc-list`, `.ga-toc-item`, `.ga-toc-link`, `.ga-toc-sublist`, `.ga-toc-subitem`, `.ga-toc-sublink` | spis treści (`{{TOC}}`) |
 
-**PDF** nie używa szablonu HTML (układ i rozmiary czcionek są stałe, pod A4), ale kolory i szerokość tabel czyta z
-tego samego `report.css` przy każdym raporcie: `.ga-header` (tło, linia `border-bottom`), `.ga-header-title`,
-`.ga-header-subtitle`, `.ga-section-title`, `.ga-section-period` (kolor, linia), `.ga-chart-img` (ramka), `.ga-table`
-(`width` w %, ramka), `.ga-th` (tło, kolor, linia `border-top`), `.ga-td` (kolor, linia), `.ga-tr-alt .ga-td`,
-`.ga-group .ga-td`, `.ga-td.ga-text` (kolor, pogrubienie), `.ga-td.ga-up` / `-down` / `-good` / `-bad` / `-muted`,
-`.ga-table-title` (kolor, `border-left`), `.ga-attention-box` (tło, `border-left`), `.ga-attention-title`,
-`.ga-attention-list`. Własny CSS dołączony w szablonie (`<link>`) nie wpływa na PDF. Brak reguły albo pliku - kolory
-domyślne (obecna paleta).
+**PDF** używa tych samych stylów co HTML (po przepisaniu do `style="..."`), także CSS dołączonego w szablonie.
 
 **Próbki elementów:** otwórz w przeglądarce `templates/report/samples/index.html`. Jest tam każdy element raportu
 (także osobno, po jednym pliku HTML) z listą jego klas, a w `raport-caly.html` cały raport. Próbki wczytują prawdziwy
@@ -722,7 +708,25 @@ nadal działają i mają pierwszeństwo przed CSS. `report validate` zgłasza br
 `report validate` sprawdza, czy znaczniki `{{CHART:id}}`, `{{RANKING:id}}` i podobne wskazują istniejące elementy,
 czy bloki `{{#IF}}` są domknięte, czy rankingi mają miejsce w szablonie i czy wskazane blueprinty istnieją.
 
-PDF ma stały układ: nagłówek, ramka „Wymaga uwagi” (jeśli są pozycje), wykresy z tabelami, a potem rankingi.
+### PDF - wydruk HTML
+
+PDF powstaje z gotowego HTML raportu, jak wydruk z przeglądarki o szerokości 976 px (szablon 960 px + odstępy),
+przeskalowany do szerokości strony. Kolejność, teksty, ramki, kolory i odstępy są jak w HTML; usunięty albo
+zakomentowany fragment szablonu nie trafia do PDF, a bloki `{{#IF}}` działają tak samo.
+
+- **Podział na strony:** granica strony nie przecina wiersza tekstu, wiersza tabeli ani wykresu; nagłówki (`h1`–`h6`,
+  `ga-section-title`, `ga-section-period`, `ga-table-title`, `ga-forecast-series`) zostają z tym, co jest pod nimi;
+  nagłówek tabeli (`<thead>`, np. tabele statystyk i prognoz) powtarza się na kolejnej stronie. Nową stronę wymusza
+  `style="page-break-before: always"` (albo `page-break-after`), a `page-break-inside: avoid` trzyma blok w całości.
+- **Spis treści** (`{{TOC}}`): pozycje dostają numery stron z kropkami (odnośniki `href="#…"` w elementach `ga-toc*`).
+- **Wykresy** są rysowane wektorowo (ostre przy powiększeniu), w tym samym rozmiarze co obraz w HTML.
+- **Obsługiwany HTML / CSS:** bloki i tabele (szerokości z `width` / `%` / atrybutów, `align`, `valign`, `bgcolor`,
+  `colspan`, `rowspan`), `margin` / `padding` / `border` (solid, dashed, dotted), `background-color`, `color`, `font-*`,
+  `line-height`, `text-align`, `vertical-align`, `white-space`, `text-decoration`, `text-transform`, listy `ul` / `ol`,
+  obrazy z pliku lub `data:`. Pomijane: `float`, `position`, `flex` / `grid` (zwykłe bloki), `border-radius`, cienie,
+  reguły z `<style>` (np. `@media`) - jak w Outlooku.
+- Stopka: tytuł (`<title>`) i „strona X z Y”. Tekst jest zapisany znakami z osadzoną czcionką (mały plik, można go
+  wyszukać i skopiować).
 
 ## Harmonogram (cron)
 

@@ -53,6 +53,7 @@ Od 2026-11-12 blueprint może wskazać **szablon dashboardu** (`dashboardTemplat
 | Raporty kwartalne (2026-11-25) | jednostka `Q` w zakresach i `compare` (kwartały kalendarzowe), `{period}` w nazwie pliku, temacie i opisach porównań, `{{PERIOD}}` w szablonie, `--quarter 2026Q3` (CLI, API), raport `reports/quarterly-storage` z wpisem w cronie |
 | PDF w stylu report.css, raport SG (2026-11-26) | PDF bierze kolory i szerokość tabel z `report.css` (`pdf-theme.ts`): nagłówek, tytuły, tabele z kolorami wartości, ramka „Wymaga uwagi”; notatki z podpunktami (wiersze notatki, np. lista szczytów z `peaks`); raport `reports/sg-capacity` (dwie SG: obecne wykorzystanie z progami 80/90%, szczyty i nagłe zmiany z 5 lat, prognoza 5 lat z całej historii) |
 | Spis treści (2026-11-27) | `{{TOC}}` w szablonie: spis z nagłówków raportu (h2 sekcje, h3 wykresy i prognozy) z kotwicami; w PDF spis sekcji z numerami stron; style `.ga-toc*` we wszystkich trzech CSS; style alternatywne `report_light.css`, `report_toned.css`; tekst szablonu między `<!-- PDF -->` i `<!-- /PDF -->` także w PDF (sekcja „Jak czytać ten raport”) |
+| PDF = wydruk HTML (2026-11-27) | PDF powstaje z gotowego HTML raportu (szablon + CSS + dane), a nie ze stałego układu: parser i układ HTML na `canvas` (`src/infrastructure/files/html-print/`), skala do szerokości A4, podział stron bez cięcia wierszy / wykresów, nagłówki z treścią, powtarzany `<thead>`, numery stron w spisie treści, `page-break-*`; wykresy wektorowo; usunięte `pdf-theme.ts`, `pdf-text.ts` i znaczniki `<!-- PDF -->` |
 
 ## Kluczowe decyzje
 
@@ -61,7 +62,7 @@ Od 2026-11-12 blueprint może wskazać **szablon dashboardu** (`dashboardTemplat
 | Produkcja **bez Dockera** (systemd + cron, `deploy/`) | wymaganie; kontenery tylko do środowiska testowego |
 | Wykresy w mailu jako **obrazy inline (CID)**, PNG | jedyna forma niezawodnie wyświetlana w Outlooku (Outlook blokuje `data:` i zewnętrzne obrazy, nie renderuje SVG) |
 | Szablony maili w **układzie tabelowym**, przyciski „bulletproof” | silnik Worda w Outlooku; sprawdzane w Mailpit HTML Check (ok. 93% w pełni wspierane) |
-| **PDF przez `canvas`**, bez Chromium | wymaganie: mniej zależności na serwerze. Koszt: **szablon HTML nie wpływa na PDF** (stały układ w kodzie); od 2026-11-26 kolory i szerokość tabel PDF z `report.css` |
+| **PDF przez `canvas`**, bez Chromium | wymaganie: mniej zależności na serwerze. Od 2026-11-27 PDF to wydruk gotowego HTML własnym układem (`src/infrastructure/files/html-print/`: parser, style inline, bloki, tekst, tabele, podział na strony). Koszt: obsługiwany jest podzbiór HTML/CSS używany przez szablony (bez float, position, flex/grid) |
 | Zapytania alertów z `fill(none)`, reduce w trybie `dropNN` | bez tego puste kubełki po ostatnim pomiarze dawały fałszywe alerty „brak danych” |
 | Filtry blueprintu **w zapytaniach** (regex InfluxQL) | alert z `GROUP BY MYTYPE` nie może obejmować wykluczonej serii procentowej |
 | Panele dopasowywane **po tytule**, UID dashboardu z folderu i tytułu | idempotentny `provision apply` bez bazy stanu |
@@ -112,7 +113,7 @@ Od 2026-11-12 blueprint może wskazać **szablon dashboardu** (`dashboardTemplat
 - Na Node 22 `node:sqlite` jest oznaczony jako eksperymentalny (ostrzeżenie jest wyciszane); od Node 24 jest stabilny.
 - Ranking z blueprintu wykonuje osobne zapytanie dla każdej serii (równolegle po 8). Przy setkach serii trwa to dłużej
   niż zapytanie z `GROUP BY` (`queries`).
-- PDF raportu ma stały układ i nie odwzorowuje bloków `{{#IF}}` szablonu. Ramka „wymaga uwagi” jest w PDF zawsze, gdy są pozycje.
+- PDF (wydruk HTML) nie obsługuje `float`, `position`, `flex` / `grid` ani reguł z `<style>` - szablony raportów ich nie używają (Outlook też nie).
 - Zapis dashboardów wymaga nowego API Grafany (12.x); starsza Grafana obsługuje tylko odczyt.
 - Wykresy w `PLOT_OUTPUT_PATH` sprząta cron (`deploy/crontab.example`), nie aplikacja.
 - Projekt **nie jest repozytorium git**. Warto zrobić `git init` i pierwszy commit przed dalszymi zmianami.

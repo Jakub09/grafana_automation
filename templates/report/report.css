@@ -3,10 +3,7 @@
  *   <link rel="stylesheet" href="moj-raport.css">   (ścieżka względem szablonu; reguły z niego mają pierwszeństwo)
  * Przy generowaniu aplikacja przepisuje style do atrybutów style="..." (Outlook pomija klasy i <style>),
  * a background-color / width komórek tabel także do bgcolor / width.
- * PDF ma własny układ i rozmiary czcionek (A4), ale kolory i szerokość tabel bierze z tego pliku: .ga-header,
- * .ga-header-title/-subtitle, .ga-section-title/-period, .ga-chart-img, .ga-table (width w %), .ga-th, .ga-td,
- * .ga-tr-alt .ga-td, .ga-group .ga-td, .ga-td.ga-text, .ga-td.ga-up/-down/-good/-bad/-muted, .ga-table-title,
- * .ga-attention-box/-title/-list (kolory: #RRGGBB, rgb(), nazwy; obramowania: "1px solid #kolor").
+ * PDF to wydruk tego samego HTML (strony A4) - wygląda jak raport HTML; float / position / flex / grid nie działają.
  * Obsługiwane selektory: znacznik, .klasa, #id, ich połączenia i potomek (".a .b"); @media zostaje w <style>.
  * Zmienne CSS (var(--x)), flex i grid nie działają w Outlooku - kolory są wpisane wprost (paleta niżej).
  * Wszystkie klasy aplikacji mają prefiks "ga-".
