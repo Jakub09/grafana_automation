@@ -6,6 +6,10 @@
  *
  * Wynikowy plik nie ma zależności (tylko Node.js >= 22) i odtwarza projekt ze strukturą katalogów:
  *   node grafana-automation.bundle.js [katalog-docelowy] [--force] [--list] [--verify]
+ *   node grafana-automation.bundle.js --update [katalog-instalacji] [--dry-run] [--prune]
+ * --update aktualizuje istniejącą instalację w miejscu (bez kopiowania): pliki programu są podmieniane, pliki
+ * użytkownika z .bundlekeep (konfiguracja, szablony...) - tylko dodawane, gdy ich brak; pliki usunięte z projektu
+ * znikają (lista zainstalowanych w .bundle-files.json).
  *
  * Pomijane jest to, co w .gitignore (node_modules, dist, .env, logi...) i w .bundleignore (środowisko dev na
  * kontenerach, testy e2e), a zawsze: .git i samo archiwum. Gdy projekt jest podkatalogiem repozytorium (np. MF/HSM_monitoring),
@@ -118,6 +122,10 @@ function loadParentPatterns() {
     return rules;
 }
 
+/** Pliki użytkownika (.bundlekeep): przy --update istniejące zostają nietknięte, brakujące są dodawane */
+const keepRules = loadPatterns(path.join(root, '.bundlekeep'));
+const isKept = (rel) => rel.split('/').some((_, i, parts) => isIgnored(parts.slice(0, i + 1).join('/'), i < parts.length - 1, keepRules));
+
 // Reguły czystego archiwum - także do usuwania skryptów package.json, które z tych plików korzystają
 const bundleRules = args.full ? [] : loadPatterns(path.join(root, '.bundleignore'));
 const ignoreRules = [
@@ -194,6 +202,11 @@ function collect(dir, prefix = '') {
         const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
         const abs = path.join(dir, entry.name);
         if (abs === output) continue;
+        // rozpakowana obok kopia tego projektu (domyślny katalog archiwum, np. ./grafana-automation) - nie pakujemy jej drugi raz
+        if (!prefix && entry.isDirectory() && readJson(path.join(abs, 'package.json'))?.name === pkg?.name && pkg?.name) {
+            console.warn(`Pominięto ${rel}/ - rozpakowana kopia projektu`);
+            continue;
+        }
         if (entry.isDirectory()) {
             // Katalogu ignorowanego nie przeszukujemy, chyba że jakaś reguła "!" może coś z niego przywrócić
             const canReinclude = ignoreRules.some(r => r.negate && r.regex.source.includes(entry.name));
@@ -215,6 +228,7 @@ const entries = files.map(rel => {
     if (note) cleaned.push(`${rel} (${note})`);
     return {
         path: rel,
+        ...(isKept(rel) ? { keep: true } : {}),
         mode: fs.statSync(abs).mode & 0o777,
         size: content.length,
         sha256: crypto.createHash('sha256').update(content).digest('hex'),
@@ -243,10 +257,11 @@ const bundle = `#!/usr/bin/env node
  * Utworzone ${meta.createdAt} przez tools/pack.mjs - plików: ${meta.files}, rozmiar: ${(totalSize / 1024).toFixed(0)} KB.
  *
  * Użycie (wymaga tylko Node.js >= 22):
- *   node ${path.basename(output)} [katalog]     odtwarza projekt (domyślnie ./${meta.name})
- *   node ${path.basename(output)} --list        lista plików w archiwum
- *   node ${path.basename(output)} --verify      sprawdza integralność archiwum
- *   --force                                     nadpisuje istniejące pliki w katalogu docelowym
+ *   node ${path.basename(output)} [katalog]                 nowa instalacja (domyślnie ./${meta.name})
+ *   node ${path.basename(output)} --update [katalog]        aktualizacja instalacji w miejscu (domyślnie bieżący katalog
+ *                                                   albo katalog archiwum); konfiguracja i szablony zostają
+ *   node ${path.basename(output)} --update --dry-run        tylko pokazuje, co by się zmieniło
+ *   node ${path.basename(output)} --list | --verify         lista plików / integralność archiwum
  */
 'use strict';
 
@@ -256,14 +271,32 @@ const DATA = \`
 ${dataLines}
 \`;
 
-(function main() {
+(${extract.toString()})(META, DATA);
+`;
+
+fs.writeFileSync(output, bundle, { mode: 0o755 });
+console.log(`Zapisano ${path.relative(process.cwd(), output) || output}: ${entries.length} plików, `
+    + `${(totalSize / 1024).toFixed(0)} KB -> ${(bundle.length / 1024).toFixed(0)} KB (gzip + base64)`
+    + (args.full ? ' - pełna kopia' : ''));
+if (cleaned.length) console.log(`Wyczyszczone w archiwum:\n${cleaned.map(c => `  - ${c}`).join('\n')}`);
+
+/**
+ * Część wykonywana w archiwum (wstawiana do pliku .bundle.js przez toString - bez odwołań do zmiennych tego skryptu).
+ * Nowa instalacja: zapis wszystkich plików (istniejące - tylko z --force). --update: aktualizacja w miejscu -
+ * pliki programu podmieniane, pliki z flagą keep (.bundlekeep) tylko dodawane, gdy ich brak; pliki programu
+ * z poprzedniej wersji, których nie ma w archiwum, usuwane (lista w .bundle-files.json).
+ */
+function extract(META, DATA) {
     // getBuiltinModule działa i w CommonJS, i w ESM (gdy obok jest package.json z "type": "module")
+    // eslint-disable-next-line no-undef
     const load = (id) => (typeof process.getBuiltinModule === 'function' ? process.getBuiltinModule(id) : require(id));
     const fs = load('node:fs');
     const path = load('node:path');
     const zlib = load('node:zlib');
     const crypto = load('node:crypto');
 
+    const MANIFEST = '.bundle-files.json';
+    const bundleName = path.basename(process.argv[1]);
     const argv = process.argv.slice(2);
     const flags = new Set(argv.filter(a => a.startsWith('--')));
     const positional = argv.filter(a => !a.startsWith('--'));
@@ -274,14 +307,24 @@ ${dataLines}
     const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
     if (flags.has('--help') || flags.has('-h')) {
-        console.log('Użycie: node ' + path.basename(process.argv[1]) + ' [katalog] [--force] [--list] [--verify]');
+        console.log([
+            'Użycie:',
+            '  node ' + bundleName + ' [katalog] [--force]           nowa instalacja (domyślnie ./' + META.name + ')',
+            '  node ' + bundleName + ' --update [katalog] [--dry-run] [--prune]',
+            '      aktualizacja istniejącej instalacji w miejscu; bez katalogu - bieżący katalog albo katalog archiwum',
+            '      (gdy jest tam package.json projektu ' + META.name + '). Pliki programu są podmieniane, konfiguracja',
+            '      i szablony (pliki użytkownika) zostają, nowe pliki użytkownika są dodawane, pliki usunięte z projektu',
+            '      znikają. --dry-run - tylko lista zmian; --prune - usuwa też inne pliki spoza archiwum w katalogach',
+            '      programu (np. src/), np. pozostałe po starszych wersjach.',
+            '  node ' + bundleName + ' --list | --verify             lista plików / sprawdzenie sum kontrolnych',
+        ].join('\n'));
         return;
     }
-    const unknown = [...flags].filter(f => !['--force', '--list', '--verify', '--help'].includes(f));
+    const unknown = [...flags].filter(f => !['--force', '--list', '--verify', '--help', '--update', '--dry-run', '--prune'].includes(f));
     if (unknown.length) fail('nieznane opcje: ' + unknown.join(', '));
 
     // 1. Rozpakowanie i weryfikacja archiwum
-    const archive = Buffer.from(DATA.replace(/\\s+/g, ''), 'base64');
+    const archive = Buffer.from(DATA.replace(/\s+/g, ''), 'base64');
     if (sha256(archive) !== META.sha256) fail('archiwum jest uszkodzone (niezgodna suma SHA-256)');
     const entries = JSON.parse(zlib.gunzipSync(archive).toString('utf-8'));
     for (const e of entries) {
@@ -289,8 +332,8 @@ ${dataLines}
     }
 
     if (flags.has('--list')) {
-        for (const e of entries) console.log(String(e.size).padStart(9) + '  ' + e.path);
-        console.log('\\n' + entries.length + ' plików, ' + (META.size / 1024).toFixed(0) + ' KB, utworzono ' + META.createdAt);
+        for (const e of entries) console.log(String(e.size).padStart(9) + '  ' + e.path + (e.keep ? '  (plik użytkownika)' : ''));
+        console.log('\n' + entries.length + ' plików, ' + (META.size / 1024).toFixed(0) + ' KB, utworzono ' + META.createdAt);
         return;
     }
     if (flags.has('--verify')) {
@@ -298,36 +341,137 @@ ${dataLines}
         return;
     }
 
-    // 2. Katalog docelowy i ochrona przed nadpisaniem
-    const target = path.resolve(positional[0] || META.name);
+    // 2. Katalog docelowy
+    const isInstallation = (dir) => {
+        try {
+            return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf-8')).name === META.name;
+        } catch {
+            return false;
+        }
+    };
+    const update = flags.has('--update');
+    let target;
+    if (positional[0]) target = path.resolve(positional[0]);
+    else if (update) {
+        target = [process.cwd(), path.dirname(path.resolve(process.argv[1]))].find(isInstallation);
+        if (!target) fail('nie znaleziono instalacji ' + META.name + ' (package.json) w bieżącym katalogu ani obok archiwum. '
+            + 'Podaj katalog: node ' + bundleName + ' --update /opt/' + META.name);
+    } else target = path.resolve(META.name);
     const resolve = (rel) => {
         const abs = path.resolve(target, rel);
-        if (abs !== target && !abs.startsWith(target + path.sep)) fail('niebezpieczna ścieżka w archiwum: ' + rel);
+        if (abs !== target && !abs.startsWith(target + path.sep)) fail('niebezpieczna ścieżka: ' + rel);
         return abs;
     };
-    const existing = entries.filter(e => fs.existsSync(resolve(e.path)));
-    if (existing.length && !flags.has('--force')) {
-        fail('w ' + target + ' istnieje już ' + existing.length + ' plików z archiwum (np. ' + existing[0].path + '). '
-            + 'Wybierz inny katalog albo użyj --force, żeby je nadpisać.');
+    const programFiles = entries.filter(e => !e.keep).map(e => e.path);
+    const writeManifest = () => fs.writeFileSync(resolve(MANIFEST), JSON.stringify({
+        name: META.name, version: META.version, createdAt: META.createdAt, installedAt: new Date().toISOString(), files: programFiles,
+    }, null, 2) + '\n');
+
+    // 3a. Nowa instalacja
+    if (!update) {
+        const existing = entries.filter(e => fs.existsSync(resolve(e.path)));
+        if (existing.length && !flags.has('--force')) {
+            fail('w ' + target + ' istnieje już ' + existing.length + ' plików z archiwum (np. ' + existing[0].path + ').\n'
+                + '  Aktualizacja z zachowaniem konfiguracji: node ' + bundleName + ' --update ' + target + '\n'
+                + '  Nadpisanie wszystkich plików (także konfiguracji i szablonów): --force');
+        }
+        for (const e of entries) {
+            const abs = resolve(e.path);
+            fs.mkdirSync(path.dirname(abs), { recursive: true });
+            fs.writeFileSync(abs, Buffer.from(e.data, 'base64'), { mode: e.mode });
+            fs.chmodSync(abs, e.mode);
+        }
+        writeManifest();
+        console.log('Odtworzono ' + entries.length + ' plików w ' + target + (existing.length ? ' (nadpisano ' + existing.length + ')' : ''));
+        if (entries.some(e => e.path === 'package.json')) {
+            console.log('\nDalej:\n  cd ' + (path.relative(process.cwd(), target) || '.') + '\n  npm ci\n  cp .env.example .env   # uzupełnij konfigurację');
+        }
+        return;
     }
 
-    // 3. Odtworzenie plików ze strukturą katalogów i uprawnieniami
+    // 3b. Aktualizacja w miejscu
+    if (!isInstallation(target)) fail(target + ' nie zawiera instalacji ' + META.name + ' (brak package.json projektu). Nowa instalacja: bez --update');
+    const dry = flags.has('--dry-run');
+    const added = [], updated = [], kept = [];
+    let unchanged = 0;
     for (const e of entries) {
         const abs = resolve(e.path);
-        fs.mkdirSync(path.dirname(abs), { recursive: true });
-        fs.writeFileSync(abs, Buffer.from(e.data, 'base64'), { mode: e.mode });
-        fs.chmodSync(abs, e.mode);
+        const data = Buffer.from(e.data, 'base64');
+        if (!fs.existsSync(abs)) {
+            added.push(e.path);
+            if (!dry) {
+                fs.mkdirSync(path.dirname(abs), { recursive: true });
+                fs.writeFileSync(abs, data, { mode: e.mode });
+            }
+        } else if (sha256(fs.readFileSync(abs)) === e.sha256) unchanged++;
+        else if (e.keep) kept.push(e.path);
+        else {
+            updated.push(e.path);
+            if (!dry) {
+                fs.writeFileSync(abs, data); // istniejący plik: właściciel, grupa i uprawnienia zostają
+                if (e.mode & 0o111) fs.chmodSync(abs, fs.statSync(abs).mode | (e.mode & 0o111));
+            }
+        }
     }
 
-    console.log('Odtworzono ' + entries.length + ' plików w ' + target + (existing.length ? ' (nadpisano ' + existing.length + ')' : ''));
-    if (entries.some(e => e.path === 'package.json')) {
-        console.log('\\nDalej:\\n  cd ' + path.relative(process.cwd(), target) + '\\n  npm ci\\n  cp .env.example .env   # uzupełnij konfigurację');
+    // pliki programu, których nie ma w nowej wersji: z listy poprzedniej instalacji (usuwane); inne pliki w katalogach
+    // programu (np. po starszym archiwum bez listy) - wypisywane, usuwane z --prune
+    const inArchive = new Set(entries.map(e => e.path));
+    let previous = null;
+    try {
+        previous = JSON.parse(fs.readFileSync(resolve(MANIFEST), 'utf-8')).files;
+    } catch {
+        previous = null;
     }
-})();
-`;
+    const removed = (previous ?? []).filter(p => !inArchive.has(p) && fs.existsSync(resolve(p)));
+    // katalogi programu: tylko z plikami programu (bez plików użytkownika), np. src/, tools/
+    const roots = [...new Set(programFiles.filter(p => p.includes('/')).map(p => p.split('/')[0]))]
+        .filter(dir => !entries.some(e => e.keep && e.path.startsWith(dir + '/')));
+    const walk = (rel) => fs.readdirSync(resolve(rel), { withFileTypes: true }).flatMap(d => {
+        const child = rel + '/' + d.name;
+        if (d.isDirectory()) return d.name === 'node_modules' ? [] : walk(child);
+        return d.isFile() && !inArchive.has(child) && !removed.includes(child) ? [child] : [];
+    });
+    let unknownFiles = roots.filter(dir => fs.existsSync(resolve(dir))).flatMap(walk);
+    if (flags.has('--prune')) {
+        removed.push(...unknownFiles);
+        unknownFiles = [];
+    }
+    if (!dry) {
+        for (const rel of removed) {
+            fs.rmSync(resolve(rel), { force: true });
+            // puste katalogi po usuniętych plikach
+            for (let dir = path.dirname(resolve(rel)); dir !== target && dir.startsWith(target + path.sep); dir = path.dirname(dir)) {
+                try {
+                    fs.rmdirSync(dir);
+                } catch {
+                    break;
+                }
+            }
+        }
+        writeManifest();
+    }
 
-fs.writeFileSync(output, bundle, { mode: 0o755 });
-console.log(`Zapisano ${path.relative(process.cwd(), output) || output}: ${entries.length} plików, `
-    + `${(totalSize / 1024).toFixed(0)} KB -> ${(bundle.length / 1024).toFixed(0)} KB (gzip + base64)`
-    + (args.full ? ' - pełna kopia' : ''));
-if (cleaned.length) console.log(`Wyczyszczone w archiwum:\n${cleaned.map(c => `  - ${c}`).join('\n')}`);
+    const show = (title, list) => {
+        if (!list.length) return;
+        console.log('\n' + title + ':');
+        for (const p of list.slice(0, 40)) console.log('  ' + p);
+        if (list.length > 40) console.log('  ... i ' + (list.length - 40) + ' innych');
+    };
+    console.log((dry ? 'Podgląd aktualizacji (nic nie zmieniono): ' : 'Zaktualizowano ') + target
+        + ' do wersji z ' + META.createdAt + '\n  nowe: ' + added.length + ', podmienione: ' + updated.length
+        + ', bez zmian: ' + unchanged + ', usunięte: ' + removed.length + ', zachowane pliki użytkownika: ' + kept.length);
+    show(dry ? 'Zostałyby dodane' : 'Dodane', added);
+    show(dry ? 'Zostałyby podmienione' : 'Podmienione', updated);
+    show(dry ? 'Zostałyby usunięte (usunięte z projektu)' : 'Usunięte (usunięte z projektu)', removed);
+    show('Zachowane bez zmian - Twoja wersja różni się od wersji w archiwum (konfiguracja, szablony)', kept);
+    if (kept.length) console.log('  Nową wersję do porównania rozpakujesz obok: node ' + bundleName + ' /tmp/' + META.name + '-nowy');
+    show('Pliki spoza archiwum w katalogach programu - nie usunięto (np. z wersji sprzed ' + MANIFEST + '; usunie je --prune)', unknownFiles);
+    if (!dry && (added.length || updated.length || removed.length)) {
+        const lock = [...added, ...updated].some(p => p === 'package.json' || p === 'package-lock.json');
+        const cd = path.relative(process.cwd(), target) ? '\n  cd ' + target : '';
+        console.log('\nDalej:' + cd
+            + (lock ? '\n  npm ci                 # zmieniły się zależności' : '')
+            + "\n  npm run build          # gdy usługa działa z dist/\n  # restart usługi, np. sudo systemctl restart " + META.name);
+    }
+}

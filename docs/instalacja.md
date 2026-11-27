@@ -80,7 +80,7 @@ Stan aplikacji to pliki konfiguracyjne (`.env`, `config/`, `blueprints/`, `repor
 
 ```bash
 cd /opt/grafana-automation
-# podmień kod (git pull albo nowe archiwum z --force)
+# podmień kod (git pull albo nowe archiwum: node grafana-automation.bundle.js --update)
 npm ci && npm run build && npm prune --omit=dev
 sudo systemctl restart grafana-automation
 ```
@@ -239,17 +239,37 @@ Na docelowej maszynie wystarczy Node.js:
 ```bash
 node grafana-automation.bundle.js --verify       # sprawdza sumy kontrolne
 node grafana-automation.bundle.js --list         # co jest w środku
-node grafana-automation.bundle.js /opt/grafana-automation           # odtwarza strukturę katalogów
-node grafana-automation.bundle.js /opt/grafana-automation --force   # aktualizacja istniejącej instalacji
+node grafana-automation.bundle.js /opt/grafana-automation           # nowa instalacja w podanym katalogu
 ```
 
-**Uwaga przy aktualizacji (`--force`):** archiwum zawiera `blueprints/`, więc nadpisuje blueprinty na serwerze
-wersjami z archiwum. Jeśli coś zmieniono w nich bezpośrednio na serwerze, przenieś to najpierw do kopii, z której
-budujesz archiwum, albo zbuduj archiwum bez nich: `node tools/pack.mjs --exclude "blueprints/"`.
+Bez katalogu nowa instalacja trafia do `./grafana-automation` (podkatalog bieżącego).
 
-Rozpakowanie nie nadpisuje istniejących plików bez `--force` i nie usuwa plików spoza archiwum
-(np. `.env`, `config/email-routing.json`, logów). Uprawnienia (np. wykonywalność skryptów) są zachowane.
-Po rozpakowaniu: `npm ci && npm run build`.
+**Aktualizacja istniejącej instalacji (w miejscu, bez kopiowania):** skopiuj nowy bundle do katalogu instalacji
+i uruchom tam `--update`. Bez podanego katalogu aktualizowany jest bieżący katalog albo katalog, w którym leży bundle,
+jeśli jest tam `package.json` tego projektu.
+
+```bash
+cd /opt/grafana-automation
+node grafana-automation.bundle.js --update --dry-run    # podgląd: co zostanie dodane, podmienione, usunięte
+node grafana-automation.bundle.js --update              # aktualizacja
+node grafana-automation.bundle.js --update /opt/grafana-automation   # to samo z innego katalogu
+npm ci                                                  # gdy zmienił się package-lock.json (bundle to podpowie)
+npm run build && sudo systemctl restart grafana-automation
+```
+
+- **Pliki programu** (`src/`, `docs/`, `tools/`, `schemas/`, `package.json`...) są podmieniane. Właściciel, grupa i uprawnienia
+  istniejących plików zostają.
+- **Pliki użytkownika** z **`.bundlekeep`** (`/config/`, `/reports/`, `/templates/`, `/blueprints/`) **nie są nadpisywane**,
+  a brakujące (np. nowy przykładowy raport) są dodawane. Bundle wypisuje te, które różnią się od wersji w archiwum.
+  Nową wersję do porównania rozpakujesz obok: `node grafana-automation.bundle.js /tmp/ga-nowy`.
+- Plików spoza archiwum (`.env`, `data/`, `logs/`, `reports-output/`, `events.json`, `node_modules/`, `dist/`) bundle nie rusza.
+- **Pliki usunięte z projektu** (np. `src/application/reporting/pdf-text.ts`) są usuwane według listy zainstalowanych
+  plików `.bundle-files.json`, którą zapisuje każda instalacja i aktualizacja. Inne pliki spoza archiwum w katalogach
+  programu (np. po instalacji starszym bundlem, bez tej listy) są tylko wypisywane. Usuwa je `--prune`, a wcześniej
+  warto je obejrzeć w `--dry-run`.
+
+`--force` (bez `--update`) nadpisuje **wszystkie** pliki z archiwum, także konfigurację, szablony i blueprinty.
+Uprawnienia (np. wykonywalność skryptów) są zachowane. Po nowej instalacji: `npm ci && npm run build`.
 
 ## Logi i debugowanie
 

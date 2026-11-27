@@ -338,7 +338,7 @@ Zmieniasz tylko dwa pola (VS Code podpowiada je ze schematu):
 - Zdarzenie można dopisać ręcznie (`chart`, `series`, `type`, `time`, `description`); `id` nada aplikacja.
 - Plik jest zapisywany dopiero na końcu raportu na podstawie aktualnej treści, więc wyjaśnienie dopisane w trakcie nie ginie.
   Uszkodzony plik nie jest nadpisywany: raport powstaje bez wyjaśnień, błąd jest w logu i w `report validate`.
-- `events.json` powstaje i jest edytowany **na serwerze**: nie ma go w gicie ani w archiwum (`--force` go nie nadpisze).
+- `events.json` powstaje i jest edytowany **na serwerze**: nie ma go w gicie ani w archiwum (ani `--update`, ani `--force` go nie nadpiszą).
   Warto objąć go kopią zapasową. Użytkownik aplikacji musi móc pisać w `reports/`
   (usługa systemd: `ReadWritePaths`, [instalacja.md](instalacja.md)).
 - `GET /api/reports/:id/render` i `report run --dry-run` nie zapisują zdarzeń.

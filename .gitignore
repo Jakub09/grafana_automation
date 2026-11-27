@@ -12,3 +12,6 @@ blueprints/
 reports/*/events.json
 dev/reports/*/events.json
 nowe_metryki.txt
+
+# lista plików programu zainstalowanych z bundla (aktualizacja --update)
+.bundle-files.json

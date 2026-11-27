@@ -117,3 +117,70 @@ test('.bundleinclude: katalog z .gitignore (np. blueprints/) trafia do archiwum,
         assert.ok(!fs.existsSync(path.join(out, '.env')), 'reszta .gitignore działa');
     }
 });
+
+test('--update: pliki programu podmienione, pliki użytkownika (.bundlekeep) zachowane / dodane, usunięte z projektu znikają', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-update-'));
+    const src = path.join(tmp, 'src');
+    write(src, 'package.json', JSON.stringify({ name: 'demo' }));
+    write(src, '.bundlekeep', '/config/\n/reports/\n');
+    write(src, 'lib/app.js', 'v1');
+    write(src, 'lib/stary.js', 'usunięty w v2');
+    write(src, 'lib/config/kod.js', 'kod v1'); // "config" w głębi to kod, nie plik użytkownika (wzorzec od "/")
+    write(src, 'config/app.json', '{"v":1}');
+    write(src, 'reports/r/template.html', 'szablon v1');
+    const v1 = path.join(tmp, 'v1.bundle.js');
+    execFileSync('node', [PACK, '--root', src, '--output', v1]);
+    const out = path.join(tmp, 'opt');
+    execFileSync('node', [v1, out]);
+
+    // na serwerze: zmiany użytkownika, .env, plik spoza archiwum
+    write(out, 'config/app.json', '{"v":"moja"}');
+    write(out, '.env', 'SECRET=1');
+    write(out, 'lib/lokalny.js', 'nie z archiwum');
+
+    fs.rmSync(path.join(src, 'lib/stary.js'));
+    write(src, 'lib/app.js', 'v2');
+    write(src, 'lib/config/kod.js', 'kod v2');
+    write(src, 'config/app.json', '{"v":2}');
+    write(src, 'reports/nowy/template.html', 'nowy szablon');
+    const v2 = path.join(out, 'demo.bundle.js'); // archiwum w katalogu instalacji - bez podawania katalogu
+    execFileSync('node', [PACK, '--root', src, '--output', v2]);
+
+    const dry = execFileSync('node', [v2, '--update', '--dry-run'], { cwd: tmp }).toString();
+    assert.match(dry, /Podgląd/);
+    assert.equal(fs.readFileSync(path.join(out, 'lib/app.js'), 'utf-8'), 'v1', '--dry-run nic nie zmienia');
+
+    const report = execFileSync('node', [v2, '--update'], { cwd: tmp }).toString();
+    const read = (rel: string) => fs.readFileSync(path.join(out, rel), 'utf-8');
+    assert.deepEqual([read('lib/app.js'), read('lib/config/kod.js'), read('config/app.json'), read('reports/nowy/template.html'), read('.env')],
+        ['v2', 'kod v2', '{"v":"moja"}', 'nowy szablon', 'SECRET=1']);
+    assert.ok(!fs.existsSync(path.join(out, 'lib/stary.js')), 'plik usunięty z projektu znika');
+    assert.ok(fs.existsSync(path.join(out, 'lib/lokalny.js')), 'nieznany plik zostaje');
+    assert.match(report, /config\/app\.json/);
+
+    // zwykłe rozpakowanie do istniejącej instalacji podpowiada --update; --update poza instalacją - błąd
+    assert.match(spawnSync('node', [v2, out]).stderr.toString(), /--update/);
+    assert.equal(spawnSync('node', [v2, '--update', path.join(tmp, 'pusty')]).status, 1);
+});
+
+test('--update --prune przy instalacji bez listy plików (starsze archiwum): usuwa nieznane pliki z katalogów programu', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-prune-'));
+    const src = path.join(tmp, 'src');
+    write(src, 'package.json', JSON.stringify({ name: 'demo' }));
+    write(src, '.bundlekeep', '/config/\n');
+    write(src, 'lib/app.js', 'v1');
+    write(src, 'config/app.json', '{}');
+    const bundle = path.join(tmp, 'demo.bundle.js');
+    execFileSync('node', [PACK, '--root', src, '--output', bundle]);
+    const out = path.join(tmp, 'opt');
+    execFileSync('node', [bundle, out]);
+    fs.rmSync(path.join(out, '.bundle-files.json'));
+    write(out, 'lib/stary.js', 'z poprzedniej wersji');
+    write(out, 'config/moj.json', 'konfiguracja');
+
+    assert.match(execFileSync('node', [bundle, '--update', out]).toString(), /lib\/stary\.js/);
+    assert.ok(fs.existsSync(path.join(out, 'lib/stary.js')), 'bez --prune tylko lista');
+    execFileSync('node', [bundle, '--update', out, '--prune']);
+    assert.ok(!fs.existsSync(path.join(out, 'lib/stary.js')));
+    assert.ok(fs.existsSync(path.join(out, 'config/moj.json')), 'katalogi użytkownika nietknięte');
+});

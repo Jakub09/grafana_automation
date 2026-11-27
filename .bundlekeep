@@ -1,0 +1,7 @@
+# Pliki użytkownika (składnia .gitignore; "/" na początku - tylko w katalogu głównym projektu): przy aktualizacji
+# instalacji (bundle --update) istniejące zostają nietknięte, a brakujące są dodawane. Pozostałe pliki (src/, docs/,
+# tools/, package.json...) są podmieniane.
+/config/
+/reports/
+/templates/
+/blueprints/
