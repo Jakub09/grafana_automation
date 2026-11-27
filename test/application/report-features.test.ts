@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { ChartService } from '../../src/application/charting/chart.service';
 import { ReportService } from '../../src/application/reporting/report.service';
-import { notesHtml, statsTable, valueTone } from '../../src/application/reporting/report-html';
+import { notesHtml, statsTable, TOC_MARKER, valueTone, withTableOfContents } from '../../src/application/reporting/report-html';
+import { pdfTextBlocks } from '../../src/application/reporting/pdf-text';
 import { TimeRange } from '../../src/domain/shared/time-range';
 import { MeasurementSchema, MetricsRepository } from '../../src/domain/metrics/metrics.repository';
 import { TimeSeries } from '../../src/domain/metrics/time-series';
@@ -618,4 +619,36 @@ test('Notatki: kolejne wiersze notatki jako podpunkty (escapowane); rodzaj warto
         '<ul class="ga-notes"><li class="ga-note">Trend +1 GB/dobę</li>'
         + '<li class="ga-note">SG1: szczyty (2):<ul class="ga-subnotes"><li class="ga-subnote">01.01.2026: &lt;1 TB&gt;</li><li class="ga-subnote">02.02.2026: 2 TB</li></ul></li></ul>');
     assert.deepEqual(['+5 GB', '−3 GB (−2%)', '+0 GB', 'tak', 'NIE', '–', '1,2 TB'].map(valueTone), ['up', 'down', null, 'good', 'bad', 'muted', null]);
+});
+
+test('Spis treści ({{TOC}}): sekcje h2.ga-heading z podpozycjami h3.ga-section-title, kotwice, istniejące id; bez znacznika - bez zmian', () => {
+    const body = '<h2 class="ga-heading">SG1 &amp; SG2</h2><h3 class="ga-section-title">Wykres <b>A</b></h3>'
+        + '<h3 class="ga-section-title" id="moj">Wykres B</h3><h2 class="ga-heading">SG3</h2><h3 class="inny">pominięty</h3>';
+    const html = withTableOfContents(`<h3 class="ga-section-title">przed spisem</h3>${TOC_MARKER}${body}`);
+    assert.match(html, /^<h3 class="ga-section-title">przed spisem<\/h3><table [^>]*class="ga-toc">/);
+    assert.match(html, /<ol class="ga-toc-list"><li class="ga-toc-item"><a class="ga-toc-link" href="#ga-toc-1">SG1 &amp; SG2<\/a><ol class="ga-toc-sublist">/);
+    assert.match(html, /href="#ga-toc-2">Wykres A<\/a>.*href="#moj">Wykres B<\/a><\/li><\/ol><\/li><li class="ga-toc-item"><a class="ga-toc-link" href="#ga-toc-3">SG3<\/a><\/li><\/ol>/);
+    assert.match(html, /<h2 id="ga-toc-1" class="ga-heading">SG1 &amp; SG2<\/h2><h3 id="ga-toc-2" class="ga-section-title">/);
+    assert.ok(!html.includes('pominięty</a>') && html.includes('<h3 class="ga-section-title" id="moj">'));
+
+    // bez h2 - same pozycje główne; bez nagłówków - znacznik znika; bez znacznika - bez zmian
+    assert.match(withTableOfContents(`${TOC_MARKER}<h3 class="ga-section-title">X</h3><h3 class="ga-section-title">Y</h3>`),
+        /<li class="ga-toc-item"><a class="ga-toc-link" href="#ga-toc-1">X<\/a><\/li><li class="ga-toc-item"><a class="ga-toc-link" href="#ga-toc-2">Y<\/a><\/li>/);
+    assert.equal(withTableOfContents(`a${TOC_MARKER}b`), 'ab');
+    assert.equal(withTableOfContents(body), body);
+});
+
+test('Teksty szablonu do PDF (<!-- PDF -->): nagłówki, akapity, punkty z pogrubieniem; poza znacznikami i bez nich - nic', () => {
+    const html = '<h2 class="ga-heading">Poza PDF</h2>'
+        + '<!-- PDF --><h2 class="ga-heading" id="x">Jak czytać</h2><!-- komentarz --><p>Wartości to <strong>dzienne&nbsp;maksima</strong>,\n  nie &quot;średnie&quot;.</p>'
+        + '<h4 class="ga-table-title">1. Część</h4><ul><li><strong>Metody:</strong> <em>średnia</em> 30 dni<br>i trend</li><li>  </li></ul><img src="a.png"><!-- /PDF -->'
+        + '<p>po</p><!--pdf--><p>Drugi &amp; blok</p><!--/pdf-->';
+    assert.deepEqual(pdfTextBlocks(html), [
+        { kind: 'heading', runs: [{ text: 'Jak czytać' }] },
+        { kind: 'paragraph', runs: [{ text: 'Wartości to ' }, { text: 'dzienne maksima', bold: true }, { text: ', nie "średnie".' }] },
+        { kind: 'subheading', runs: [{ text: '1. Część' }] },
+        { kind: 'item', runs: [{ text: 'Metody:', bold: true }, { text: ' ' }, { text: 'średnia', italic: true }, { text: ' 30 dni i trend' }] },
+        { kind: 'paragraph', runs: [{ text: 'Drugi & blok' }] },
+    ]);
+    assert.deepEqual(pdfTextBlocks('<h2>Bez znaczników</h2><p>tekst</p>'), []);
 });

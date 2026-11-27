@@ -22,14 +22,15 @@ import { metrics } from '../../shared/metrics';
 import { CpuPacer, RateLimiter } from '../../shared/pacing';
 import { formatDisplayDate, formatDisplayDay } from '../../shared/time-format';
 import { ChartComparison, ChartService, ChartSpec, RenderedChart, SeriesSpec } from '../charting/chart.service';
-import { BlueprintPlans, MailSender, ReportDocument, ReportEventRepository, ReportFiles, ReportWriter, TemplateRepository } from '../ports';
+import { BlueprintPlans, MailSender, ReportDocument, ReportEventRepository, ReportFiles, ReportTextBlock, ReportWriter, TemplateRepository } from '../ports';
+import { pdfTextBlocks } from './pdf-text';
 import { createAnalysis, globToRegExp } from '../charting/analyses';
 import { Chart } from '../../domain/charting/chart';
 import { detectEvents, EventScan, eventStatus, mergeEvents, StoredEvent, typicalStep, visibleEvents } from '../../domain/reporting/events';
 import { CachedSeries, loadHistory, SeriesHistoryCache } from './series-history';
 import { Stylesheets } from '../stylesheets';
 import {
-    attentionHtml, chartImageHtml, ChartEventRow, eventsTable, eventSummary, forecastSeriesHtml, noDataHtml, notesHtml, rankingTable, sectionHeadingHtml, statsTable, statsTableHtml, tableHtml,
+    attentionHtml, chartImageHtml, TOC_MARKER, withTableOfContents, ChartEventRow, eventsTable, eventSummary, forecastSeriesHtml, noDataHtml, notesHtml, rankingTable, sectionHeadingHtml, statsTable, statsTableHtml, tableHtml,
     titledTableHtml,
 } from './report-html';
 
@@ -384,7 +385,9 @@ export class ReportService {
         const template = styled?.template ?? raw;
         const placeholders = new Set(findPlaceholders(template));
         const htmlFor = (imageSrc: (g: GeneratedChart) => string, forecastSrc: (filePath: string) => string, inlineStyles = true) => {
-            const html = renderTemplate(template, this.templateValues(definition, generated, rankings, forecasts, attention, reportRange, generatedAt, imageSrc, forecastSrc, placeholders));
+            const rendered = renderTemplate(template, this.templateValues(definition, generated, rankings, forecasts, attention, reportRange, generatedAt, imageSrc, forecastSrc, placeholders));
+            // {{TOC}}: spis treści z nagłówków gotowego raportu (przed CSS inlining - klasy ga-toc-* dostają style)
+            const html = withTableOfContents(rendered);
             return styled && inlineStyles ? styled.style(html) : html;
         };
         const fileSrc = (g: GeneratedChart) => pathToFileURL(g.rendered!.filePath).href;
@@ -408,7 +411,9 @@ export class ReportService {
                         templatePath: definition.props.templatePath,
                     },
                 } : {}),
-                document: this.documentFor(definition, generated, rankings, forecasts, attention, reportRange, generatedAt),
+                document: this.documentFor(definition, generated, rankings, forecasts, attention, reportRange, generatedAt, placeholders.has('TOC'),
+                    // teksty szablonu oznaczone <!-- PDF --> (np. "Jak czytać ten raport"); bez znaczników - nic
+                    /<!--\s*PDF\s*-->/i.test(template) ? pdfTextBlocks(htmlFor(fileSrc, forecastFileSrc, false)) : []),
                 formats: [...formats],
                 pdf: definition.output.pdf,
             });
@@ -691,7 +696,7 @@ export class ReportService {
 
     private documentFor(
         definition: ReportDefinition, generated: GeneratedChart[], rankings: GeneratedRanking[], forecasts: GeneratedForecast[],
-        attention: AttentionItem[], range: TimeRange, generatedAt: Date,
+        attention: AttentionItem[], range: TimeRange, generatedAt: Date, toc = false, texts: ReportTextBlock[] = [],
     ): ReportDocument {
         const period = (r: TimeRange) => `${formatDisplayDate(r.from)} – ${formatDisplayDate(r.to)}`;
         return {
@@ -700,10 +705,13 @@ export class ReportService {
             period: range.calendarLabel ? `${range.calendarLabel} (${period(range)})` : period(range),
             generatedAt: formatDisplayDate(generatedAt),
             attention: attention.map(a => `${a.series} (${a.source}): ${a.message}`),
+            toc,
+            texts,
             sections: [
                 ...generated.map(g => ({
                     kind: 'chart' as const,
                     title: g.title,
+                    tocTitle: g.title,
                     period: period(g.range),
                     chart: g.rendered?.chart ?? null,
                     notes: g.rendered?.notes ?? [],
@@ -713,6 +721,7 @@ export class ReportService {
                 ...rankings.map(r => ({
                     kind: 'table' as const,
                     title: r.title,
+                    tocTitle: r.title,
                     period: period(r.range),
                     chart: null,
                     notes: r.table ? [] : ['Brak danych'],
@@ -724,7 +733,7 @@ export class ReportService {
                         kind: 'table' as const, title: `${prefix}${t.title}`, period: period(f.range), chart: null, notes: [], table: { headers: t.headers, rows: t.rows },
                     });
                     return [
-                        tableSection(summary, `${f.title}: `),
+                        { ...tableSection(summary, `${f.title}: `), tocTitle: f.title },
                         ...f.details.flatMap(d => {
                             const [first, ...rest] = detailTables(d.item, f.formatter);
                             return [
@@ -884,6 +893,8 @@ export class ReportService {
             PERIOD_TO: formatDisplayDate(range.to),
             ATTENTION: new RawHtml(attentionHtml(attention)),
             ATTENTION_COUNT: attention.length,
+            // spis treści: znacznik zastępowany po wyrenderowaniu szablonu (withTableOfContents)
+            TOC: new RawHtml(TOC_MARKER),
         };
         const period = (r: TimeRange) => `${formatDisplayDate(r.from)} – ${formatDisplayDate(r.to)}`;
 

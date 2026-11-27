@@ -647,7 +647,15 @@ Szablon to zwykły HTML ze znacznikami w podwójnych klamrach:
 | `{{RANKING:id}}`, `{{RANKINGS}}` | tabelę rankingu / wszystkie rankingi z nagłówkami |
 | `{{FORECAST:id}}`, `{{FORECASTS}}` | prognozę (tabela zbiorcza, wykresy, wnioski, tabele) / wszystkie prognozy |
 | `{{ATTENTION}}`, `{{ATTENTION_COUNT}}` | ramkę „Wymaga uwagi” (pusta, gdy nic) / liczbę pozycji |
+| `{{TOC}}` | spis treści z odnośnikami: pozycje główne to nagłówki szablonu `<h2 class="ga-heading">`, podpozycje - tytuły wykresów, rankingów i prognoz (`ga-section-title`) za nimi; w PDF spis sekcji z numerami stron (kolejność sekcji jak w PDF) |
 | `{{#IF X}}…{{#ELSE}}…{{/IF}}`, `{{#UNLESS X}}…{{/UNLESS}}` | sekcje warunkowe ([wyżej](#wymaga-uwagi-i-sekcje-warunkowe)) |
+
+**Własny tekst także w PDF:** PDF ma stały układ i nie używa szablonu, ale fragment szablonu między `<!-- PDF -->`
+a `<!-- /PDF -->` trafia też do PDF, przed wykresami (np. sekcja „Jak czytać ten raport” w `reports/sg-capacity`).
+Brane są nagłówki (`h1`–`h3` - jak tytuł sekcji i pozycja w spisie treści; `h4`–`h6` - jak tytuł tabeli), akapity
+`<p>` i punkty list `<li>` (jeden poziom) z pogrubieniem (`<strong>`, `<b>`) i kursywą (`<em>`, `<i>`); tabele,
+obrazy i style są pomijane. Usunięcie fragmentu z szablonu usuwa go z HTML i PDF, usunięcie samych znaczników -
+tylko z PDF. Znaczników może być kilka.
 
 Przykłady: `reports/monthly-storage/template.html` (prosty, `{{CHARTS}}`) i `reports/weekly-storage/template.html`
 (ręczne rozmieszczenie wykresów).
@@ -680,6 +688,7 @@ Tabele są wyśrodkowane, a ich szerokość ustawia `.ga-table { width }`. Klasy
 | `.ga-up`, `.ga-down` | zmiana ze znakiem `+` / `−` (wzrost / spadek) |
 | `.ga-good`, `.ga-bad`, `.ga-muted` | `tak` / `NIE` / brak wartości (`–`, `brak danych`, `nie w horyzoncie`) |
 | `.ga-subnotes`, `.ga-subnote` | podpunkty notatki pod wykresem (np. lista szczytów) |
+| `.ga-toc`, `.ga-toc-box`, `.ga-toc-title`, `.ga-toc-list`, `.ga-toc-item`, `.ga-toc-link`, `.ga-toc-sublist`, `.ga-toc-subitem`, `.ga-toc-sublink` | spis treści (`{{TOC}}`) |
 
 **PDF** nie używa szablonu HTML (układ i rozmiary czcionek są stałe, pod A4), ale kolory i szerokość tabel czyta z
 tego samego `report.css` przy każdym raporcie: `.ga-header` (tło, linia `border-bottom`), `.ga-header-title`,

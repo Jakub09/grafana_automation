@@ -61,7 +61,24 @@ export interface ReportDocument {
     generatedAt: string;
     /** Pozycje "wymaga uwagi" - ramka na początku dokumentu */
     attention: string[];
+    /** Spis treści z numerami stron (szablon ma {{TOC}}) - pozycje: nagłówki tekstów i sekcje z tocTitle */
+    toc?: boolean;
+    /** Teksty z szablonu oznaczone <!-- PDF --> ... <!-- /PDF --> (np. "Jak czytać ten raport") - przed sekcjami */
+    texts?: ReportTextBlock[];
     sections: ReportDocumentSection[];
+}
+
+/** Fragment tekstu o jednym kroju */
+export interface ReportTextRun {
+    text: string;
+    bold?: boolean;
+    italic?: boolean;
+}
+
+/** Element tekstu z szablonu w PDF: nagłówek (h1-h3, w spisie treści), podtytuł (h4-h6), akapit, punkt listy */
+export interface ReportTextBlock {
+    kind: 'heading' | 'subheading' | 'paragraph' | 'item';
+    runs: ReportTextRun[];
 }
 
 export interface ReportTable {
@@ -83,6 +100,8 @@ export interface ReportDocumentSection {
     /** chart - wykres (null = brak danych) z tabelą; table - sama tabela (ranking) */
     kind: 'chart' | 'table';
     title: string;
+    /** Pozycja w spisie treści PDF; brak - sekcja nie jest w spisie (np. kolejne tabele prognozy) */
+    tocTitle?: string;
     period: string;
     /** null - brak danych */
     chart: Chart | null;

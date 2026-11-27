@@ -231,3 +231,42 @@ test('PDF: kolory i szerokość tabel z report.css; brak pliku stylów - kolory 
         assert.match((await fs.readFile(file)).toString('latin1'), /^%PDF/);
     }
 });
+
+test('PDF: spis treści (toc) - pozycje z tocTitle z numerami stron, sekcje bez tocTitle pominięte', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pdf-'));
+    const table = { headers: ['Seria', 'Wartość'], rows: Array.from({ length: 40 }, (_, i) => [`S${i}`, `${i}`]) };
+    const doc = (toc: boolean): ReportDocument => ({
+        title: 'T', description: '', period: 'p', generatedAt: 'g', attention: [], toc,
+        sections: [
+            { kind: 'table', title: 'Pierwsza', tocTitle: 'Pierwsza sekcja', period: 'p', chart: null, notes: [], table },
+            { kind: 'table', title: 'Szczegóły', period: 'p', chart: null, notes: [], table },
+            { kind: 'table', title: 'Druga', tocTitle: 'Druga sekcja', period: 'p', chart: null, notes: [], table },
+        ],
+    });
+    const text = async (toc: boolean) => {
+        const file = path.join(dir, `${toc}.pdf`);
+        await new CanvasPdfRenderer().render(doc(toc), file, { format: 'A4', landscape: false });
+        return (await fs.readFile(file)).toString('latin1');
+    };
+    const pages = (pdf: string) => pdf.match(/\/Type \/Page\b(?!s)/g)!.length;
+    const [withToc, without] = [await text(true), await text(false)];
+    assert.ok(pages(withToc) >= pages(without) && pages(without) >= 3, `${pages(withToc)} / ${pages(without)} stron`);
+    assert.ok(withToc.length > without.length, 'spis treści dodaje treść');
+});
+
+test('PDF: teksty z szablonu (texts) przed sekcjami, nagłówek w spisie treści; długi tekst przechodzi na kolejne strony', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pdf-'));
+    const item = { kind: 'item' as const, runs: [{ text: 'Metody:', bold: true }, { text: ' średnia krocząca i trend '.repeat(20) }] };
+    const doc = (texts: ReportDocument['texts']): ReportDocument => ({
+        title: 'T', description: '', period: 'p', generatedAt: 'g', attention: [], toc: true, texts,
+        sections: [{ kind: 'chart', title: 'S', tocTitle: 'S', period: 'p', chart: null, notes: [], table: null }],
+    });
+    const render = async (name: string, texts: ReportDocument['texts']) => {
+        const file = path.join(dir, `${name}.pdf`);
+        await new CanvasPdfRenderer().render(doc(texts), file, { format: 'A4', landscape: false });
+        return (await fs.readFile(file)).toString('latin1').match(/\/Type \/Page\b(?!s)/g)!.length;
+    };
+    assert.equal(await render('bez', []), 1);
+    assert.equal(await render('krotki', [{ kind: 'heading', runs: [{ text: 'Jak czytać' }] }, { kind: 'subheading', runs: [{ text: '1. Część' }] }, item]), 1);
+    assert.ok(await render('dlugi', [{ kind: 'heading', runs: [{ text: 'Jak czytać' }] }, ...Array(12).fill(item)]) >= 2);
+});

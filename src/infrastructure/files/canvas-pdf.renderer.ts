@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import type { CanvasRenderingContext2D } from 'canvas';
-import { ReportDocument, ReportTable, TitledTable } from '../../application/ports';
+import { ReportDocument, ReportTable, ReportTextBlock, ReportTextRun, TitledTable } from '../../application/ports';
 import { noteLines, valueTone } from '../../application/reporting/report-html';
 import { ExternalServiceError } from '../../shared/errors';
 import { logger } from '../../shared/logger';
@@ -49,6 +49,8 @@ interface TableLayout {
  */
 export class CanvasPdfRenderer {
     private theme: PdfTheme = DEFAULT_PDF_THEME;
+    /** Numer strony każdego bloku - znany po podziale na strony, potrzebny spisowi treści */
+    private pageOf = new Map<Block, number>();
 
     /** @param cssPath report.css (REPORT_CSS_PATH); brak - kolory domyślne */
     constructor(private readonly cssPath?: string | null) {}
@@ -83,6 +85,8 @@ export class CanvasPdfRenderer {
             pages[pages.length - 1].push(block);
             y += block.height;
         }
+
+        this.pageOf = new Map(pages.flatMap((page, index) => page.map(block => [block, index + 1] as const)));
 
         // 2. Rysowanie stron ze stopką "strona X z Y"
         pages.forEach((page, index) => {
@@ -141,12 +145,27 @@ export class CanvasPdfRenderer {
         if (doc.description) blocks.push(this.paragraph(ctx, doc.description, x, width, 10, t.text, 12));
         if (doc.attention.length) blocks.push(...this.attention(ctx, doc.attention, x, width));
 
+        // pierwszy blok każdej pozycji spisu treści (nagłówka tekstu, sekcji) - dla numerów stron
+        const firstBlock = new Map<object, Block>();
+        const texts = doc.texts ?? [];
+        if (doc.toc) {
+            const entries = [
+                ...texts.filter(b => b.kind === 'heading').map(b => ({ title: b.runs.map(r => r.text).join(''), key: b })),
+                ...doc.sections.filter(sec => sec.tocTitle).map(sec => ({ title: sec.tocTitle!, key: sec })),
+            ];
+            blocks.push(...this.tableOfContents(entries, firstBlock, x, width));
+        }
+        if (texts.length) blocks.push(...this.texts(ctx, texts, firstBlock, x, width));
+
         for (const section of doc.sections) {
+            const start = blocks.length;
+            const remember = () => { if (blocks[start]) firstBlock.set(section, blocks[start]); };
             if (section.kind === 'table') {
                 blocks.push(this.heading(section.title, section.period, x, width));
                 blocks.push(...this.notes(ctx, section.notes, x, width));
                 if (section.table) blocks.push(...this.tables(ctx, section.table, x, width));
                 blocks.push({ height: 14, draw: () => undefined });
+                remember();
                 continue;
             }
             const chartHeight = Math.round(width * 0.52);
@@ -180,8 +199,182 @@ export class CanvasPdfRenderer {
             if (section.table) blocks.push(...this.tables(ctx, section.table, x, width));
             if (section.events) blocks.push(...this.describedTable(ctx, section.events, x, width));
             blocks.push({ height: 14, draw: () => undefined });
+            remember();
         }
         return blocks;
+    }
+
+    /**
+     * Spis treści: pozycje numerowane, z kropkami i numerem strony (z pageOf - po podziale na strony); `key` wskazuje
+     * w firstBlock pierwszy blok pozycji. Każda pozycja to osobny blok, więc długi spis przechodzi na kolejną stronę.
+     */
+    private tableOfContents(entries: readonly { title: string; key: object }[], firstBlock: ReadonlyMap<object, Block>, x: number, width: number): Block[] {
+        const t = this.theme;
+        if (entries.length === 0) return [];
+        const size = 9, rowHeight = 15, numberWidth = 22, pageWidth = 26;
+        const title: Block = {
+            height: 26,
+            draw: (c, y) => {
+                c.textAlign = 'left';
+                c.textBaseline = 'top';
+                c.fillStyle = t.sectionTitle;
+                c.font = `bold 12.5px ${FONT}`;
+                c.fillText('Spis treści', x, y + 4, width);
+                if (t.sectionRule) {
+                    c.strokeStyle = t.sectionRule;
+                    c.lineWidth = 0.75;
+                    c.beginPath();
+                    c.moveTo(x, y + 21.5);
+                    c.lineTo(x + width, y + 21.5);
+                    c.stroke();
+                }
+            },
+        };
+        const entry = (item: { title: string; key: object }, index: number): Block => ({
+            height: rowHeight,
+            draw: (c, y) => {
+                const target = firstBlock.get(item.key);
+                const page = target ? String(this.pageOf.get(target) ?? '') : '';
+                const middle = y + rowHeight / 2;
+                c.textBaseline = 'middle';
+                c.font = `${size}px ${FONT}`;
+                c.fillStyle = t.muted;
+                c.textAlign = 'left';
+                c.fillText(`${index + 1}.`, x + 4, middle);
+                c.fillStyle = t.text;
+                const label = item.title;
+                const maxLabel = width - numberWidth - pageWidth - 12;
+                c.fillText(label, x + numberWidth, middle, maxLabel);
+                // kropki od końca tytułu do numeru strony
+                const labelEnd = x + numberWidth + Math.min(c.measureText(label).width, maxLabel) + 6;
+                const dotsEnd = x + width - pageWidth;
+                c.fillStyle = t.muted;
+                for (let dot = labelEnd; dot < dotsEnd; dot += 4) c.fillRect(dot, middle + 2.5, 0.8, 0.8);
+                c.textAlign = 'right';
+                c.fillStyle = t.text;
+                c.fillText(page, x + width, middle);
+            },
+        });
+        return [title, ...entries.map(entry), { height: 18, draw: () => undefined }];
+    }
+
+    /**
+     * Teksty z szablonu (<!-- PDF -->): nagłówek jak tytuł sekcji, podtytuł jak tytuł tabeli, akapity i punkty z
+     * pogrubieniami. Nagłówek i podtytuł są trzymane razem z następnym elementem (nie zostają same na końcu strony).
+     */
+    private texts(ctx: CanvasRenderingContext2D, texts: readonly ReportTextBlock[], firstBlock: Map<object, Block>, x: number, width: number): Block[] {
+        const t = this.theme;
+        const blocks: Block[] = [];
+        let pending: { block: Block; key?: ReportTextBlock } | null = null;
+        const push = (block: Block) => {
+            if (!pending) {
+                blocks.push(block);
+                return;
+            }
+            const head = pending.block;
+            const joined: Block = { height: head.height + block.height, draw: (c, y) => { head.draw(c, y); block.draw(c, y + head.height); } };
+            if (pending.key) firstBlock.set(pending.key, joined);
+            blocks.push(joined);
+            pending = null;
+        };
+        texts.forEach((text, i) => {
+            const plain = text.runs.map(r => r.text).join('');
+            if (text.kind === 'heading') {
+                const heading: Block = {
+                    height: (i > 0 ? 14 : 0) + 30,
+                    draw: (c, y0) => {
+                        const y = y0 + (i > 0 ? 14 : 0);
+                        c.textAlign = 'left';
+                        c.textBaseline = 'top';
+                        c.fillStyle = t.sectionTitle;
+                        c.font = `bold 12.5px ${FONT}`;
+                        c.fillText(plain, x, y + 4, width);
+                        if (t.sectionRule) {
+                            c.strokeStyle = t.sectionRule;
+                            c.lineWidth = 0.75;
+                            c.beginPath();
+                            c.moveTo(x, y + 22.5);
+                            c.lineTo(x + width, y + 22.5);
+                            c.stroke();
+                        }
+                    },
+                };
+                if (pending) push({ height: 0, draw: () => undefined });
+                pending = { block: heading, key: text };
+            } else if (text.kind === 'subheading') {
+                const title = this.tableTitle(ctx, plain, x, width);
+                const sub: Block = { height: 8 + title.height, draw: (c, y) => title.draw(c, y + 8) };
+                if (pending) {
+                    const head = pending.block, key = pending.key;
+                    pending = { block: { height: head.height + sub.height, draw: (c, y) => { head.draw(c, y); sub.draw(c, y + head.height); } }, key };
+                } else {
+                    pending = { block: sub };
+                }
+            } else if (text.kind === 'paragraph') {
+                push(this.richParagraph(ctx, text.runs, x, width, 9.5, t.text, 6));
+            } else {
+                const body = this.richParagraph(ctx, text.runs, x + 16, width - 16, 9, t.text, 3);
+                push({
+                    height: body.height,
+                    draw: (c, y) => {
+                        body.draw(c, y);
+                        c.font = `9px ${FONT}`;
+                        c.fillStyle = t.text;
+                        c.textAlign = 'left';
+                        c.textBaseline = 'top';
+                        c.fillText('•', x + 6, y);
+                    },
+                });
+            }
+        });
+        if (pending) push({ height: 0, draw: () => undefined });
+        blocks.push({ height: 16, draw: () => undefined });
+        return blocks;
+    }
+
+    /** Akapit z fragmentami o różnym kroju (pogrubienie, kursywa), zawijany po słowach */
+    private richParagraph(ctx: CanvasRenderingContext2D, runs: readonly ReportTextRun[], x: number, width: number, size: number, color: string, after: number): Block {
+        const fontOf = (r: ReportTextRun) => `${r.italic ? 'italic ' : ''}${r.bold ? 'bold ' : ''}${size}px ${FONT}`;
+        // słowa z krojem; space - czy przed słowem jest odstęp
+        const words: { text: string; font: string; space: boolean }[] = [];
+        let space = false;
+        for (const run of runs) {
+            for (const part of run.text.split(/(\s+)/)) {
+                if (!part) continue;
+                if (/^\s+$/.test(part)) { space = true; continue; }
+                words.push({ text: part, font: fontOf(run), space: space && words.length > 0 });
+                space = false;
+            }
+        }
+        ctx.font = `${size}px ${FONT}`;
+        const spaceWidth = ctx.measureText(' ').width;
+        const lines: { text: string; font: string; dx: number }[][] = [[]];
+        let lineWidth = 0;
+        for (const word of words) {
+            ctx.font = word.font;
+            const w = ctx.measureText(word.text).width;
+            const gap = word.space && lineWidth > 0 ? spaceWidth : 0;
+            if (lineWidth > 0 && lineWidth + gap + w > width) {
+                lines.push([]);
+                lineWidth = 0;
+            }
+            const dx = lineWidth + (lineWidth > 0 ? gap : 0);
+            lines[lines.length - 1].push({ text: word.text, font: word.font, dx });
+            lineWidth = dx + w;
+        }
+        const lineHeight = size * 1.4;
+        return {
+            height: lines.length * lineHeight + after,
+            draw: (c, y) => {
+                c.fillStyle = color;
+                c.textAlign = 'left';
+                c.textBaseline = 'top';
+                lines.forEach((line, i) => line.forEach(word => {
+                    c.font = word.font;
+                    c.fillText(word.text, x + word.dx, y + i * lineHeight);
+                }));
+            },
+        };
     }
 
     /** Tytuł sekcji, zakres dat i linia pod nimi */

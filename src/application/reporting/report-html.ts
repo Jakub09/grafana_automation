@@ -254,3 +254,45 @@ export function notesHtml(notes: readonly string[]): string {
     }).join('');
     return `<ul class="ga-notes">${items}</ul>`;
 }
+
+/** Miejsce spisu treści w wyrenderowanym szablonie ({{TOC}}) - zastępowane przez withTableOfContents */
+export const TOC_MARKER = '<!--ga-toc-->';
+
+/** Nagłówki w spisie treści: sekcje szablonu (h2.ga-heading) i tytuły wykresów, rankingów, prognoz (h3.ga-section-title) */
+const TOC_HEADING = /<(h2|h3)(\s[^>]*)?>([\s\S]*?)<\/\1>/g;
+
+/**
+ * Spis treści z nagłówków raportu: h2 z klasą ga-heading - pozycje główne, h3 z klasą ga-section-title - podpozycje
+ * (pod ostatnim h2). Nagłówki dostają id (kotwice), pozycje spisu są odnośnikami. Bez znacznika TOC_MARKER - bez zmian.
+ */
+export function withTableOfContents(html: string, title = 'Spis treści'): string {
+    const at = html.indexOf(TOC_MARKER);
+    if (at < 0) return html;
+    type Entry = { id: string; text: string; level: 1 | 2; children: Entry[] };
+    const entries: Entry[] = [];
+    let counter = 0;
+    const after = html.slice(at + TOC_MARKER.length).replace(TOC_HEADING, (whole, tag: string, attrs = '', inner: string) => {
+        const level = tag === 'h2' && /\bclass="[^"]*\bga-heading\b/.test(attrs) ? 1
+            : tag === 'h3' && /\bclass="[^"]*\bga-section-title\b/.test(attrs) ? 2 : 0;
+        const text = inner.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+        if (!level || !text) return whole;
+        const existing = attrs.match(/\bid="([^"]+)"/)?.[1];
+        const id = existing ?? `ga-toc-${++counter}`;
+        const entry: Entry = { id, text, level, children: [] };
+        // podpozycja pod ostatnią sekcją (h2); bez sekcji - pozycja główna
+        const parent = entries[entries.length - 1];
+        if (level === 2 && parent?.level === 1) parent.children.push(entry);
+        else entries.push(entry);
+        return existing ? whole : `<${tag} id="${id}"${attrs}>${inner}</${tag}>`;
+    });
+    if (entries.length === 0) return html.replace(TOC_MARKER, '');
+    const link = (e: Entry, cls: string) => `<a class="${cls}" href="#${e.id}">${e.text}</a>`;
+    const items = entries.map(e => `<li class="ga-toc-item">${link(e, 'ga-toc-link')}`
+        + (e.children.length
+            ? `<ol class="ga-toc-sublist">${e.children.map(c => `<li class="ga-toc-subitem">${link(c, 'ga-toc-sublink')}</li>`).join('')}</ol>`
+            : '')
+        + '</li>').join('');
+    const toc = '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="ga-toc"><tr><td class="ga-toc-box">'
+        + `<div class="ga-toc-title">${escapeHtml(title)}</div><ol class="ga-toc-list">${items}</ol></td></tr></table>`;
+    return html.slice(0, at) + toc + after;
+}

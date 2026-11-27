@@ -19,7 +19,7 @@ import { computeRanking } from '../src/domain/reporting/ranking';
 import { ComparedPeriod, RenderedChart } from '../src/application/charting/chart.service';
 import { conclusions, detailTables, ForecastFormatter, forecastChart, SeriesForecast, sortByRisk, summaryTable } from '../src/application/reporting/forecast-report';
 import {
-    attentionHtml, chartImageHtml, ChartEventRow, eventsTable, eventSummary, forecastSeriesHtml, noDataHtml, notesHtml, rankingTable, sectionHeadingHtml, statsTableHtml, tableHtml, titledTableHtml,
+    attentionHtml, chartImageHtml, ChartEventRow, eventsTable, eventSummary, forecastSeriesHtml, noDataHtml, notesHtml, TOC_MARKER, withTableOfContents, rankingTable, sectionHeadingHtml, statsTableHtml, tableHtml, titledTableHtml,
 } from '../src/application/reporting/report-html';
 import { CanvasChartRenderer } from '../src/infrastructure/charting/canvas.renderer';
 
@@ -169,6 +169,12 @@ async function buildSamples(): Promise<Sample[]> {
         },
         { name: 'Opis raportu', html: `<p class="ga-description">${DESCRIPTION}</p>` },
         { name: 'Ramka „Wymaga uwagi”', html: attentionHtml(ATTENTION) },
+        {
+            name: 'Spis treści',
+            html: withTableOfContents(`${TOC_MARKER}<h2 class="ga-heading">LPAR1 / SG1</h2>${sectionHeadingHtml(stats.chart.title, PERIOD)}`
+                + `${sectionHeadingHtml('LPAR1 / SG1 - prognoza 5 lat', PERIOD)}<h2 class="ga-heading">LPAR1 / SG2</h2>${sectionHeadingHtml('LPAR1 / SG2 - zajętość [GB]', PERIOD)}`)
+                .replace(/<h[23][\s\S]*$/, ''),
+        },
         { name: 'Nagłówek w szablonie (h2)', html: '<h2 class="ga-heading">Szczegóły</h2>' },
         { name: 'Tytuł sekcji i zakres dat', html: sectionHeadingHtml(stats.chart.title, PERIOD) },
         { name: 'Wykres', html: chartImg },
@@ -194,6 +200,7 @@ async function buildSamples(): Promise<Sample[]> {
         REPORT_TITLE: TITLE, REPORT_DESCRIPTION: DESCRIPTION, GENERATED_AT: '24.11.2026 07:00',
         PERIOD_FROM: '25.10.2026 00:00', PERIOD_TO: '24.11.2026 00:00',
         ATTENTION: new RawHtml(attentionHtml(ATTENTION)),
+        TOC: new RawHtml(TOC_MARKER),
         CHARTS: new RawHtml([
             sectionHeadingHtml(stats.chart.title, PERIOD), chartImg, notes, statsTableHtml(compared),
             sectionHeadingHtml(events.rendered.chart.title, PERIOD), eventsImg, eventsHtml,
@@ -205,7 +212,7 @@ async function buildSamples(): Promise<Sample[]> {
             notesHtml(conclusions(top, f)), ...details.map(t => titledTableHtml(t)),
         ].join('')),
     });
-    await fs.writeFile(path.join(OUT, 'raport-caly.html'), full.replace(/<\/head>/i, '  <link rel="stylesheet" href="../report.css">\n</head>'), 'utf-8');
+    await fs.writeFile(path.join(OUT, 'raport-caly.html'), withTableOfContents(full).replace(/<\/head>/i, '  <link rel="stylesheet" href="../report.css">\n</head>'), 'utf-8');
     return samples;
 }
 

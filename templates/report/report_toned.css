@@ -716,3 +716,14 @@ body {
     }
 
 }
+
+/* --- Spis treści ({{TOC}} w szablonie): pozycje to sekcje (h2.ga-heading) i tytuły wykresów / prognoz (h3.ga-section-title) --- */
+.ga-toc { margin: 8px 0 28px; }
+.ga-toc-box { background-color: #F7F8FA; border: 1px solid #DDE1E7; border-left: 4px solid #AEB9C7; padding: 14px 20px; font-family: Arial, Helvetica, sans-serif; }
+.ga-toc-title { font-size: 16px; font-weight: bold; color: #303640; margin-bottom: 6px; }
+.ga-toc-list { margin: 0; padding-left: 22px; font-size: 14px; line-height: 1.6; color: #46505C; }
+.ga-toc-item { margin: 4px 0 0; font-weight: bold; }
+.ga-toc-sublist { margin: 2px 0 6px; padding-left: 22px; font-size: 13px; font-weight: normal; }
+.ga-toc-subitem { margin: 1px 0; }
+.ga-toc-link { color: #303640; text-decoration: none; }
+.ga-toc-sublink { color: #46505C; text-decoration: none; }

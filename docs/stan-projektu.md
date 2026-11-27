@@ -52,6 +52,7 @@ Od 2026-11-12 blueprint może wskazać **szablon dashboardu** (`dashboardTemplat
 | Nagłe wzrosty i spadki (2026-11-25) | `events` w raporcie / wykresie: wykrywanie wg progów, `reports/<id>/events.json` z wyjaśnieniami i wykluczeniami (edycja na serwerze, poza gitem i bundle), oznaczenia na wykresie, tabela wyjaśnień (HTML, mail, PDF), `ga report events`, przykład `config/report-events.example/` |
 | Raporty kwartalne (2026-11-25) | jednostka `Q` w zakresach i `compare` (kwartały kalendarzowe), `{period}` w nazwie pliku, temacie i opisach porównań, `{{PERIOD}}` w szablonie, `--quarter 2026Q3` (CLI, API), raport `reports/quarterly-storage` z wpisem w cronie |
 | PDF w stylu report.css, raport SG (2026-11-26) | PDF bierze kolory i szerokość tabel z `report.css` (`pdf-theme.ts`): nagłówek, tytuły, tabele z kolorami wartości, ramka „Wymaga uwagi”; notatki z podpunktami (wiersze notatki, np. lista szczytów z `peaks`); raport `reports/sg-capacity` (dwie SG: obecne wykorzystanie z progami 80/90%, szczyty i nagłe zmiany z 5 lat, prognoza 5 lat z całej historii) |
+| Spis treści (2026-11-27) | `{{TOC}}` w szablonie: spis z nagłówków raportu (h2 sekcje, h3 wykresy i prognozy) z kotwicami; w PDF spis sekcji z numerami stron; style `.ga-toc*` we wszystkich trzech CSS; style alternatywne `report_light.css`, `report_toned.css`; tekst szablonu między `<!-- PDF -->` i `<!-- /PDF -->` także w PDF (sekcja „Jak czytać ten raport”) |
 
 ## Kluczowe decyzje
 

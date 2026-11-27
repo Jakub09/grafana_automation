@@ -24,6 +24,69 @@
               <!-- ramka "wymaga uwagi": zajętość powyżej Warning 80%, trend osiągnie Critical 90% w ciągu 90 dni,
                    albo prawdopodobieństwo przekroczenia pojemności w 5 lat >= 10% -->
               {{#IF ATTENTION}}{{ATTENTION}}{{#ELSE}}<p class="ga-description">Obie storage groups poniżej progu Warning (80%).</p>{{/IF}}
+              <!-- spis treści: sekcje SG (h2) i tytuły wykresów / prognoz (h3) z odnośnikami; w PDF z numerami stron -->
+              {{TOC}}
+
+              <!-- ================= Jak czytać raport (opis sekcji, metod i interpretacji) =================
+                   Treść między znacznikami PDF i /PDF trafia też do PDF (nagłówki, akapity, punkty list).
+                   Usunięcie całej sekcji usuwa ją z HTML i PDF; usunięcie samych znaczników - tylko z PDF. -->
+              <!-- PDF -->
+              <h2 class="ga-heading">Jak czytać ten raport</h2>
+              <p class="ga-description">
+                Każda storage group ma trzy części: <strong>obecne wykorzystanie</strong> (ostatnie 90 dni),
+                <strong>chwilowe maksima</strong> (ostatnie 5 lat) i <strong>prognozę</strong> maksymalnej zajętości na 5 lat.
+                Wszystkie wartości to <strong>dzienne maksima</strong> pomiarów, a nie średnie dobowe, więc pokazują
+                najwyższe zapotrzebowanie na przestrzeń w danym dniu.
+              </p>
+
+              <h4 class="ga-table-title">1. Obecne wykorzystanie miejsca</h4>
+              <ul class="ga-notes">
+                <li class="ga-note"><strong>Co pokazuje:</strong> zajętość (USED) na tle pojemności (TOTAL) w GB i w procentach.
+                  Progi <strong>Warning 80%</strong> i <strong>Critical 90%</strong> są liczone od bieżącej pojemności, więc po jej
+                  zmianie przesuwają się razem z nią.</li>
+                <li class="ga-note"><strong>Metody:</strong> <em>średnia krocząca 30 dni</em> to średnia z ostatnich 30 dni przed
+                  każdym punktem (wygładza dzienne wahania). <em>Trend</em> to prosta dopasowana metodą najmniejszych kwadratów
+                  do danych z okresu, przedłużona o 90 dni. Notatka pod wykresem podaje tempo w GB/dobę i datę osiągnięcia 90%.</li>
+                <li class="ga-note"><strong>Jak czytać:</strong> zajętość powyżej 80% albo trend, który dojdzie do 90% w ciągu
+                  90 dni, trafia do ramki „Wymaga uwagi”. Linia zajętości wyraźnie nad średnią 30 dni oznacza chwilowy wzrost,
+                  a trend rozchodzący się ze średnią - zmianę tempa przyrostu.</li>
+              </ul>
+
+              <h4 class="ga-table-title">2. Chwilowe maksima, szczyty i nagłe zmiany (5 lat)</h4>
+              <ul class="ga-notes">
+                <li class="ga-note"><strong>Co pokazuje:</strong> jak wysoko zajętość chwilowo wychodzi ponad swój zwykły poziom.
+                  To te wartości, a nie średnia, decydują o tym, czy w danej chwili zabraknie miejsca.</li>
+                <li class="ga-note"><strong>Szczyty</strong> (pomarańczowe pionowe linie z wartością): punkty istotnie wyższe od
+                  otoczenia. Wysokość „ponad tło” to różnica między szczytem a wyższą z podstaw po jego obu stronach
+                  (<em>prominence</em>). Za istotny uznawany jest szczyt wyższy niż 3-krotność typowej zmiany dzień do dnia
+                  (odporne odchylenie standardowe). Spośród szczytów bliższych niż 90 dni zostaje wyższy; pokazywanych jest
+                  5 największych.</li>
+                <li class="ga-note"><strong>Nagłe zmiany</strong> (numerowane trójkąty i tabela „Duże zmiany”): wzrost lub spadek
+                  o co najmniej 10% w ciągu doby. Kolumna „Wyjaśnienie” pochodzi z opisów wpisanych przez administratora
+                  (plik <code>events.json</code> raportu); „–” oznacza zmianę jeszcze bez opisu.</li>
+                <li class="ga-note"><strong>Jak czytać:</strong> wolne miejsce powinno pokrywać nie tylko trend, ale też typowy
+                  szczyt ponad tło. Powtarzające się szczyty o podobnej wysokości wskazują na cykliczne obciążenie (np. kopie,
+                  przetwarzanie miesięczne), które trzeba uwzględnić w zapasie pojemności.</li>
+              </ul>
+
+              <h4 class="ga-table-title">3. Prognoza maksymalnej zajętości na 5 lat</h4>
+              <ul class="ga-notes">
+                <li class="ga-note"><strong>Co pokazuje:</strong> ile <em>najwięcej</em> miejsca może być zajęte w ciągu kolejnych
+                  5 lat oraz prawdopodobieństwo przekroczenia obecnej pojemności. Prognoza jest liczona z całej dostępnej historii.</li>
+                <li class="ga-note"><strong>Metody:</strong> analiza danych (luki, nietypowe przyrosty); wybór modelu trendu
+                  (liniowy, odporny Theil-Sen, LOESS, regresja kwantylowa) według najmniejszego błędu w teście na historii;
+                  trend liczony od ostatniej trwałej zmiany tempa wzrostu; duże skoki modelowane teorią wartości ekstremalnych
+                  (POT/GPD); 2000 symulacji Monte Carlo przyszłych przebiegów, z których brane jest maksimum; walidacja
+                  prognoz na wcześniejszych latach.</li>
+                <li class="ga-note"><strong>Jak czytać:</strong> <strong>P50</strong> - połowa scenariuszy kończy się niżej;
+                  <strong>P95</strong> - z prawdopodobieństwem 95% największa zajętość nie przekroczy tej wartości;
+                  <strong>P99</strong> - wariant pesymistyczny. Do planowania pojemności zaleca się P95 (albo P99 dla systemów
+                  krytycznych). Prawdopodobieństwo przekroczenia pojemności co najmniej 10% trafia do „Wymaga uwagi”.</li>
+                <li class="ga-note"><strong>Ograniczenia:</strong> prognoza zakłada, że przyszłość zachowuje się jak historia
+                  (podobny trend, zmienność i skoki). Nie przewidzi zdarzeń bez precedensu, np. migracji nowego systemu.
+                  Pokrycie w walidacji historycznej wyraźnie poniżej 95% oznacza, że model zaniża ryzyko.</li>
+              </ul>
+              <!-- /PDF -->
 
               <!-- ================= SG1 ================= -->
               <h2 class="ga-heading">LPAR1 / SG1</h2>
